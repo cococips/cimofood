@@ -8,9 +8,11 @@ import { toast } from "sonner";
 import {
   DEFAULT_QRIS_IMAGE_URL,
   ORDER_STATUS_META,
+  isAwaitingShippingStatus,
   isUnpaidOrderStatus,
 } from "@/lib/constants";
 import {
+  buildWhatsAppOrderUrl,
   formatRupiah,
   getCourierLabel,
   getPaymentMethodLabel,
@@ -53,7 +55,9 @@ function getToneBadgeClass(tone) {
 
 function matchesRecentFilter(item, filterId) {
   if (filterId === "semua") return true;
-  if (filterId === "belum_bayar") return isUnpaidOrderStatus(item.status);
+  if (filterId === "belum_bayar") {
+    return isUnpaidOrderStatus(item.status) || isAwaitingShippingStatus(item.status);
+  }
   if (filterId === "verifikasi") return item.status === "verifikasi_bayar";
   if (filterId === "dikemas") {
     return item.status === "dikemas" || item.status === "dibayar";
@@ -141,7 +145,7 @@ export function TrackOrderView({
   }
 
   useEffect(() => {
-    if (initialResult?.order) {
+    if (initialResult?.order && !initialResult.order.requires_login_for_details) {
       upsertRecentOrder(initialResult.order, initialResult.order.payment_method, {
         preserveOrder: true,
       });
@@ -212,7 +216,9 @@ export function TrackOrderView({
   }, [activeUser, initialCode, initialResult, localRecentOrders]);
 
   const activeOrderCode = result?.order?.order_code || "";
-  const activeOrderWa = result?.order?.customer_whatsapp || "";
+  const activeOrderWa = result?.order?.requires_login_for_details
+    ? wa
+    : result?.order?.customer_whatsapp || wa;
   const activeOrderStatus = result?.order?.status || "";
 
   const refreshActiveOrder = useCallback(async () => {
@@ -227,14 +233,16 @@ export function TrackOrderView({
       const data = await res.json();
       if (!data?.order) return;
 
-      const notif = upsertRecentOrder(data.order, data.order.payment_method, {
-        preserveOrder: true,
-        notifyOnChange: true,
-      });
-      setResult(data);
-      if (notif) {
-        toast.info(notif.title, { description: notif.message });
+      if (!data.order.requires_login_for_details) {
+        const notif = upsertRecentOrder(data.order, data.order.payment_method, {
+          preserveOrder: true,
+          notifyOnChange: true,
+        });
+        if (notif) {
+          toast.info(notif.title, { description: notif.message });
+        }
       }
+      setResult(data);
     } catch {
       // Abaikan gangguan polling sementara
     }
@@ -285,9 +293,11 @@ export function TrackOrderView({
       setCode(orderCode);
       setWa(orderWa);
       setResult(data);
-      upsertRecentOrder(data.order, data.order.payment_method, {
-        preserveOrder: Boolean(options.preserveOrder),
-      });
+      if (!data.order?.requires_login_for_details) {
+        upsertRecentOrder(data.order, data.order.payment_method, {
+          preserveOrder: Boolean(options.preserveOrder),
+        });
+      }
     } catch (err) {
       setResult(null);
       setError(err.message);
@@ -442,13 +452,27 @@ export function TrackOrderView({
 
   const isOutOfTown = order?.courier === "Luar Kota via Shopee";
   const isCodCash = order?.payment_method === "cod_tunai";
+  const requiresLogin = Boolean(order?.requires_login_for_details);
+  const isWaitingShipping = order && isAwaitingShippingStatus(order.status);
   const isUnpaid = order && isUnpaidOrderStatus(order.status) && !isCodCash;
   const isVerifying = order?.status === "verifikasi_bayar";
   const isPacking =
     order && (order.status === "dikemas" || order.status === "dibayar");
   const isShipped = order?.status === "dikirim";
-  const canConfirmReceipt = isShipped;
-  const showQrisUploadPanel = order && !isCodCash && (isUnpaid || isVerifying);
+  const canBuyerCancel =
+    Boolean(order) &&
+    !requiresLogin &&
+    order.status !== "dibatalkan" &&
+    (isWaitingShipping ||
+      isUnpaid ||
+      (isCodCash && order.status === "dikemas" && !order.has_packing_proof));
+  const canConfirmReceipt = isShipped && !requiresLogin;
+  const showQrisUploadPanel =
+    order && !requiresLogin && !isCodCash && (isUnpaid || isVerifying);
+  const waConfirmUrl =
+    order && !requiresLogin
+      ? buildWhatsAppOrderUrl(order, paymentInfo?.admin_whatsapp)
+      : null;
 
   return (
     <div className="relative overflow-hidden">
@@ -844,12 +868,15 @@ export function TrackOrderView({
                   alt="QRIS Resmi TOKO ANDREAS CimoFood"
                   width="220"
                   height="295"
+                  loading="lazy"
+                  decoding="async"
                   className="h-auto w-48 max-w-full rounded object-contain"
                 />
               </div>
               <div className="space-y-2 text-xs leading-relaxed text-muted">
                 <p className="font-semibold text-ink">
-                  QRIS TOKO ANDREAS (NMID: ID1026492784321)
+                  QRIS Pengelola CimoFood a.n. TOKO ANDREAS (NMID:
+                  ID1026492784321)
                 </p>
                 <p>
                   Area Purwokerto &amp; sekitarnya bisa pilih COD tunai di
@@ -931,23 +958,60 @@ export function TrackOrderView({
                 cancelReason={order.cancel_reason}
               />
 
-              {isUnpaid && (
-                <div className="space-y-3">
-                  <OrderCountdown
-                    expiresAt={order.payment_expires_at}
-                    createdAt={order.created_at}
-                    onExpired={refreshActiveOrder}
-                  />
-                  <div
-                    role="alert"
-                    className="flex flex-col gap-3 rounded-xl border border-chili/45 bg-[var(--tint-chili-soft)] p-4 sm:flex-row sm:items-center sm:justify-between"
+              {requiresLogin && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[var(--tint-forest-border)] bg-sand p-4 sm:p-5 space-y-3"
+                >
+                  <div>
+                    <p className="text-sm font-bold text-ink">
+                      Detail Alamat &amp; Aksi Pembayaran Dilindungi Akun
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted sm:text-sm">
+                      Pesanan ini terhubung dengan akun pembeli terdaftar.
+                      Demi privasi alamat rumah dan bukti transfer, silakan
+                      masuk menggunakan akun pemilik pesanan untuk mengunggah
+                      bukti QRIS, melihat foto packing 4 lapis, atau
+                      mengonfirmasi penerimaan.
+                    </p>
+                  </div>
+                  <Link
+                    href={`/masuk?next=${encodeURIComponent(
+                      `/cek-pesanan?code=${order.order_code}`
+                    )}`}
+                    className="min-h-11 inline-flex items-center justify-center rounded-full bg-chili px-5 text-xs font-semibold text-white hover:bg-chili-hover transition-colors sm:text-sm"
                   >
-                    <div className="text-xs leading-relaxed text-ink sm:text-sm">
-                      <p className="font-bold text-chili-hover">
+                    Masuk ke Akun Pemilik Pesanan
+                  </Link>
+                </div>
+              )}
+
+              {isWaitingShipping && !requiresLogin && (
+                <div
+                  role="status"
+                  className="flex flex-col gap-3 rounded-xl border border-amber-bg/50 bg-sand p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="text-xs leading-relaxed text-ink sm:text-sm space-y-2">
+                    <div>
+                      <p className="font-bold text-amber-ink">
                         {statusMeta.buyerTitle}
                       </p>
                       <p className="mt-1 text-muted">{statusMeta.buyerNotice}</p>
                     </div>
+                    {waConfirmUrl && (
+                      <div>
+                        <a
+                          href={waConfirmUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="min-h-10 inline-flex items-center rounded-full bg-forest px-4 text-xs font-semibold text-white hover:opacity-95"
+                        >
+                          Konfirmasi Ongkir via WhatsApp Admin
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                  {canBuyerCancel && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       {confirmCancel ? (
                         <>
@@ -978,7 +1042,62 @@ export function TrackOrderView({
                         </button>
                       )}
                     </div>
-                  </div>
+                  )}
+                </div>
+              )}
+
+              {isUnpaid && (
+                <div className="space-y-3">
+                  <OrderCountdown
+                    expiresAt={order.payment_expires_at}
+                    createdAt={order.created_at}
+                    onExpired={refreshActiveOrder}
+                  />
+                  {!requiresLogin && (
+                    <div
+                      role="alert"
+                      className="flex flex-col gap-3 rounded-xl border border-chili/45 bg-[var(--tint-chili-soft)] p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="text-xs leading-relaxed text-ink sm:text-sm">
+                        <p className="font-bold text-chili-hover">
+                          {statusMeta.buyerTitle}
+                        </p>
+                        <p className="mt-1 text-muted">{statusMeta.buyerNotice}</p>
+                      </div>
+                      {canBuyerCancel && (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {confirmCancel ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={cancelling}
+                                onClick={handleBuyerCancel}
+                                className="min-h-10 rounded-full bg-chili px-4 text-xs font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+                              >
+                                {cancelling ? "Membatalkan..." : "Ya, Batalkan"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={cancelling}
+                                onClick={() => setConfirmCancel(false)}
+                                className="min-h-10 rounded-full border border-control bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-sand"
+                              >
+                                Tidak
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCancel(true)}
+                              className="min-h-10 rounded-full border border-chili/50 bg-surface px-4 text-xs font-semibold text-chili-hover hover:bg-canvas"
+                            >
+                              Batalkan Pesanan
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -995,12 +1114,46 @@ export function TrackOrderView({
               {isPacking && (
                 <div
                   role="status"
-                  className="rounded-xl border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] p-4 text-xs leading-relaxed text-ink sm:text-sm"
+                  className="flex flex-col gap-3 rounded-xl border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] p-4 text-xs leading-relaxed text-ink sm:flex-row sm:items-center sm:justify-between sm:text-sm"
                 >
-                  <p className="font-bold text-[var(--tint-forest-ink)]">
-                    {statusMeta.buyerTitle}
-                  </p>
-                  <p className="mt-1 text-muted">{statusMeta.buyerNotice}</p>
+                  <div>
+                    <p className="font-bold text-[var(--tint-forest-ink)]">
+                      {statusMeta.buyerTitle}
+                    </p>
+                    <p className="mt-1 text-muted">{statusMeta.buyerNotice}</p>
+                  </div>
+                  {canBuyerCancel && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {confirmCancel ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={cancelling}
+                            onClick={handleBuyerCancel}
+                            className="min-h-10 rounded-full bg-chili px-4 text-xs font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+                          >
+                            {cancelling ? "Membatalkan..." : "Ya, Batalkan"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancelling}
+                            onClick={() => setConfirmCancel(false)}
+                            className="min-h-10 rounded-full border border-control bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-sand"
+                          >
+                            Tidak
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancel(true)}
+                          className="min-h-10 rounded-full border border-chili/50 bg-surface px-4 text-xs font-semibold text-chili-hover hover:bg-canvas"
+                        >
+                          Batalkan Pesanan COD
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1115,6 +1268,8 @@ export function TrackOrderView({
                     alt={`Foto bukti packing pesanan ${order.order_code}`}
                     width="640"
                     height="480"
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-72 w-full rounded-lg bg-surface object-contain"
                   />
                 </div>
@@ -1142,8 +1297,22 @@ export function TrackOrderView({
                   </ul>
                   <p className="mt-3 text-xs text-muted">
                     <strong className="text-ink">Alamat / Titik COD:</strong>{" "}
-                    {order.shipping_address}
+                    {requiresLogin
+                      ? "Masuk dengan akun pemilik pesanan untuk melihat alamat lengkap."
+                      : order.shipping_address}
                   </p>
+                  {waConfirmUrl && !isWaitingShipping && order.status !== "dibatalkan" && (
+                    <div className="mt-3">
+                      <a
+                        href={waConfirmUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-10 items-center rounded-full border border-forest bg-canvas px-4 text-xs font-semibold text-forest hover:bg-sand"
+                      >
+                        Hubungi Admin via WhatsApp
+                      </a>
+                    </div>
+                  )}
                 </div>
 
                 <dl className="space-y-2 rounded-xl border border-subtle bg-canvas p-4 text-sm">
@@ -1217,6 +1386,8 @@ export function TrackOrderView({
                         alt="QRIS Resmi TOKO ANDREAS CimoFood"
                         width="220"
                         height="295"
+                        loading="lazy"
+                        decoding="async"
                         className="h-auto w-52 max-w-full rounded object-contain"
                       />
                     </div>
@@ -1227,7 +1398,7 @@ export function TrackOrderView({
                         </p>
                         <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-muted">
                           {paymentInfo?.bank_info ||
-                            "QRIS Resmi TOKO ANDREAS (NMID: ID1026492784321)"}
+                            "QRIS Resmi Pengelola CimoFood a.n. TOKO ANDREAS (NMID: ID1026492784321)"}
                         </p>
                       </div>
 
@@ -1319,7 +1490,7 @@ export function TrackOrderView({
                   >
                     {uploading
                       ? "Mengunggah Bukti..."
-                      : order.payment_proof_url
+                      : order.has_payment_proof || order.payment_proof_signed_url
                       ? "Ganti Bukti Pembayaran"
                       : "Kirim Bukti Pembayaran"}
                   </motion.button>

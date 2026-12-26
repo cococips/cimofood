@@ -151,6 +151,8 @@ function VariantCard({
             alt={`Foto kemasan ${product.name}`}
             width="640"
             height="480"
+            loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
           />
 

@@ -110,7 +110,11 @@ function getSizeSummaryRange(products) {
   return smallest === largest ? smallest : `${smallest} s.d. ${largest}`;
 }
 
-export function CatalogView({ products, packingFee }) {
+export function CatalogView({
+  products,
+  packingFee,
+  supabaseOffline = false,
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialCategory = searchParams.get("kategori") || "semua";
@@ -132,13 +136,19 @@ export function CatalogView({ products, packingFee }) {
     return map;
   });
 
-  const { addItem, totalCount, subtotal, setDrawerOpen } = useCart();
+  const { addItem, totalCount, subtotal, setDrawerOpen, setPackingFee } = useCart();
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
   const [gridRef] = useAutoAnimate({
     duration: 240,
     easing: "ease-out",
   });
+
+  useEffect(() => {
+    if (packingFee !== undefined && packingFee !== null) {
+      setPackingFee(Number(packingFee));
+    }
+  }, [packingFee, setPackingFee]);
 
   const addedTimerRef = useRef(0);
   const [justAddedKey, setJustAddedKey] = useState("");
@@ -231,6 +241,16 @@ export function CatalogView({ products, packingFee }) {
       <CatalogCornerMotif />
 
       <div className="relative z-10 mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
+        {supabaseOffline && (
+          <div
+            role="alert"
+            className="mb-6 rounded-2xl border border-amber-bg bg-sand px-5 py-4 text-sm text-ink"
+          >
+            <strong>Koneksi database toko sedang terganggu.</strong> Data stok
+            terbaru belum dapat dimuat saat ini. Silakan muat ulang halaman
+            beberapa saat lagi.
+          </div>
+        )}
         <header className="flex flex-col gap-6 border-b border-subtle pb-7 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
             <h1 className="font-display text-3xl font-bold leading-[1.1] tracking-[-0.02em] text-ink text-balance sm:text-4xl lg:text-[2.75rem]">
@@ -485,6 +505,8 @@ export function CatalogView({ products, packingFee }) {
                       alt={`Foto ${product.name}`}
                       width="640"
                       height="480"
+                      loading={idx === 0 ? "eager" : "lazy"}
+                      decoding="async"
                       fetchPriority={idx === 0 ? "high" : undefined}
                       className="h-full w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
                     />

@@ -142,6 +142,7 @@ export function CartProvider({ children }) {
   const reduceMotion = useSafeReducedMotion();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [cartPulse, setCartPulse] = useState(0);
+  const [packingFee, setPackingFee] = useState(2000);
   const drawerRef = useRef(null);
   const lastFocusedRef = useRef(null);
 
@@ -275,6 +276,27 @@ export function CartProvider({ children }) {
     }
   }
 
+  function syncLivePrices(liveVariantMap) {
+    if (!liveVariantMap || items.length === 0) return;
+    let changed = false;
+    const next = items.map((it) => {
+      const live = liveVariantMap.get(it.variantId);
+      if (!live) return it;
+      if (it.sellPrice !== live.sellPrice || it.stockQty !== live.stockQty) {
+        changed = true;
+        return {
+          ...it,
+          sellPrice: live.sellPrice,
+          stockQty: live.stockQty,
+        };
+      }
+      return it;
+    });
+    if (changed) {
+      writeCartStorage(next);
+    }
+  }
+
   function clearCart(silent = false) {
     const hadItems = items.length > 0;
     writeCartStorage([]);
@@ -298,11 +320,14 @@ export function CartProvider({ children }) {
           hydrated: true,
           totalCount,
           subtotal,
+          packingFee,
+          setPackingFee,
           cartPulse,
           drawerOpen,
           setDrawerOpen,
           addItem,
           updateQuantity,
+          syncLivePrices,
           clearCart,
         }}
       >
@@ -391,7 +416,7 @@ export function CartProvider({ children }) {
                     <div className="flex items-center justify-between text-sm text-muted">
                       <span>Biaya Packing 4 Lapis</span>
                       <span className="font-semibold text-ink tabular-nums">
-                        {formatRupiah(2000)}
+                        {formatRupiah(packingFee)}
                       </span>
                     </div>
                     <p className="text-xs leading-relaxed text-muted">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
@@ -11,9 +11,11 @@ import {
   DEFAULT_QRIS_IMAGE_URL,
   ORDER_STATUS_META,
   PAYMENT_METHODS,
+  isAwaitingShippingStatus,
   isUnpaidOrderStatus,
 } from "@/lib/constants";
 import {
+  buildWhatsAppOrderUrl,
   formatRupiah,
   getCourierLabel,
   getPaymentMethodLabel,
@@ -44,12 +46,24 @@ function getToneBadgeClass(tone) {
   return "bg-amber-bg text-white";
 }
 
-export function CheckoutView({ products = [], packingFee, initialUser = null }) {
+export function CheckoutView({
+  products = [],
+  packingFee,
+  initialUser = null,
+  supabaseOffline = false,
+}) {
   const router = useRouter();
   const { user, accountOrderSummaries, refreshAccountOrders, refreshUser } =
     useAuth();
   const activeUser = user || initialUser;
-  const { items, hydrated, subtotal, updateQuantity, clearCart } = useCart();
+  const {
+    items,
+    hydrated,
+    updateQuantity,
+    clearCart,
+    setPackingFee,
+    syncLivePrices,
+  } = useCart();
   const localRecentOrders = useRecentOrders();
   const recentOrders = activeUser ? accountOrderSummaries : localRecentOrders;
   const reduceMotion = useSafeReducedMotion();
@@ -109,11 +123,38 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
     return map;
   }, [products]);
 
+  useEffect(() => {
+    if (packingFee !== undefined && packingFee !== null) {
+      setPackingFee(Number(packingFee));
+    }
+  }, [packingFee, setPackingFee]);
+
+  useEffect(() => {
+    if (supabaseOffline || liveVariantMap.size === 0 || items.length === 0) {
+      return;
+    }
+    const needsSync = items.some((it) => {
+      const live = liveVariantMap.get(it.variantId);
+      return (
+        live && (it.sellPrice !== live.sellPrice || it.stockQty !== live.stockQty)
+      );
+    });
+    if (needsSync) {
+      syncLivePrices(liveVariantMap);
+    }
+  }, [supabaseOffline, liveVariantMap, items, syncLivePrices]);
+
   const stockIssues = useMemo(() => {
+    if (supabaseOffline) return [];
     const issues = [];
     for (const item of items) {
       const live = liveVariantMap.get(item.variantId);
-      if (!live) continue;
+      if (!live) {
+        issues.push(
+          `${item.productName} (${item.sizeLabel}) sudah tidak tersedia di katalog. Hapus item ini dari keranjang.`
+        );
+        continue;
+      }
       if (live.stockQty <= 0) {
         issues.push(`${item.productName} (${item.sizeLabel}) sedang habis.`);
       } else if (item.quantity > live.stockQty) {
@@ -123,6 +164,14 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
       }
     }
     return issues;
+  }, [items, liveVariantMap, supabaseOffline]);
+
+  const effectiveSubtotal = useMemo(() => {
+    return items.reduce((sum, item) => {
+      const live = liveVariantMap.get(item.variantId);
+      const unitPrice = live ? live.sellPrice : item.sellPrice;
+      return sum + unitPrice * item.quantity;
+    }, 0);
   }, [items, liveVariantMap]);
 
   const totalCount = items.reduce((sum, it) => sum + it.quantity, 0);
@@ -157,7 +206,14 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (submitting || items.length === 0 || stockIssues.length > 0) return;
+    if (
+      submitting ||
+      supabaseOffline ||
+      items.length === 0 ||
+      stockIssues.length > 0
+    ) {
+      return;
+    }
 
     setError("");
     setSubmitting(true);
@@ -215,6 +271,19 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
         toast.success(`Pesanan COD ${data.order.order_code} dikonfirmasi`, {
           description:
             "Pesanan langsung masuk tahap Sedang Dikemas 4 lapis. Siapkan pembayaran tunai saat paket tiba.",
+        });
+      } else if (isAwaitingShippingStatus(data.order.status)) {
+        pushOrderNotification({
+          orderCode: data.order.order_code,
+          customerWhatsapp: data.order.customer_whatsapp,
+          status: data.order.status,
+          title: `Pesanan ${data.order.order_code} menunggu ongkir admin`,
+          message:
+            "Stok diamankan. Admin akan menghitung ongkir luar kota sebelum membuka pembayaran QRIS.",
+        });
+        toast.info(`Pesanan ${data.order.order_code} menunggu ongkir admin`, {
+          description:
+            "Stok sudah dikunci. Setelah ongkir diinput admin, total final dan QRIS akan aktif di Cek Pesanan.",
         });
       } else {
         toast.warning(`Pesanan ${data.order.order_code} menunggu pembayaran QRIS`, {
@@ -342,9 +411,19 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
     )}&wa=${encodeURIComponent(order.customer_whatsapp)}`;
     const orderOutOfTown = order.courier === "Luar Kota via Shopee";
     const isCodCash = order.payment_method === "cod_tunai";
+    const isWaitingShipping = isAwaitingShippingStatus(order.status);
     const isUnpaid = isUnpaidOrderStatus(order.status) && !isCodCash;
     const isVerifying = order.status === "verifikasi_bayar";
     const isCanceled = order.status === "dibatalkan";
+    const canBuyerCancel =
+      !isCanceled &&
+      (isWaitingShipping ||
+        isUnpaid ||
+        (isCodCash && order.status === "dikemas" && !order.has_packing_proof));
+    const waConfirmUrl = buildWhatsAppOrderUrl(
+      order,
+      paymentInfo?.admin_whatsapp
+    );
     const statusMeta = ORDER_STATUS_META[order.status] || {
       label: order.status,
       shortLabel: order.status,
@@ -393,6 +472,37 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
             isCodCash={isCodCash}
             cancelReason={order.cancel_reason}
           />
+
+          {isWaitingShipping && (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-bg/50 bg-sand p-4 space-y-3 text-xs leading-relaxed text-ink sm:text-sm"
+            >
+              <div>
+                <p className="font-bold text-amber-ink">
+                  Stok Diamankan: Menunggu Konfirmasi Ongkir Luar Kota
+                </p>
+                <p className="mt-1 text-muted">
+                  Jangan transfer QRIS dulu sebelum admin menginput ongkos kirim
+                  luar kota. Begitu ongkir diperbarui admin, total tagihan final
+                  dan kode QRIS (batas bayar 24 jam) akan otomatis aktif di
+                  halaman Cek Pesanan.
+                </p>
+              </div>
+              {waConfirmUrl && (
+                <div>
+                  <a
+                    href={waConfirmUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="min-h-11 inline-flex items-center justify-center rounded-full bg-forest px-5 text-xs font-semibold text-white hover:opacity-95 transition-opacity sm:text-sm"
+                  >
+                    Konfirmasi &amp; Cek Ongkir via WhatsApp Admin
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
 
           {isUnpaid && (
             <div className="space-y-3">
@@ -497,7 +607,9 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
             </div>
             <div className="flex justify-between gap-2 border-t border-subtle pt-2.5">
               <span className="font-semibold text-ink">
-                Total Tagihan (termasuk Packing 4 Lapis)
+                {isWaitingShipping
+                  ? "Estimasi Subtotal + Packing (Belum Termasuk Ongkir)"
+                  : "Total Tagihan (termasuk Packing 4 Lapis)"}
               </span>
               <span className="font-bold text-ink">
                 <SlidingRupiah amount={order.total_amount} />
@@ -528,13 +640,15 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
                     alt="QRIS Resmi TOKO ANDREAS CimoFood"
                     width="220"
                     height="295"
+                    loading="lazy"
+                    decoding="async"
                     className="h-auto w-48 max-w-full rounded object-contain"
                   />
                 </div>
                 <div className="flex-1 space-y-3 text-xs text-muted">
                   <p className="whitespace-pre-line text-ink">
                     {paymentInfo?.bank_info ||
-                      "QRIS Resmi TOKO ANDREAS (NMID: ID1026492784321)"}
+                      "QRIS Resmi Pengelola CimoFood a.n. TOKO ANDREAS (NMID: ID1026492784321)"}
                   </p>
                   <a
                     href={qrisUrl}
@@ -623,6 +737,16 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
               >
                 Pantau Status di Cek Pesanan
               </Link>
+              {waConfirmUrl && !isWaitingShipping && !isCanceled && (
+                <a
+                  href={waConfirmUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-11 inline-flex items-center justify-center rounded-full border border-forest bg-surface px-5 py-2.5 text-sm font-semibold text-forest hover:bg-sand transition-colors"
+                >
+                  Hubungi Admin via WhatsApp
+                </a>
+              )}
               <Link
                 href="/katalog"
                 className="min-h-11 inline-flex items-center justify-center rounded-full border border-control bg-surface px-5 py-2.5 text-sm font-semibold text-ink hover:bg-sand transition-colors"
@@ -631,7 +755,7 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
               </Link>
             </div>
 
-            {isUnpaid && (
+            {canBuyerCancel && (
               <div className="flex flex-wrap items-center gap-2">
                 {confirmCancel ? (
                   <>
@@ -736,8 +860,10 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
                 )}&wa=${encodeURIComponent(latestActive.customerWhatsapp)}`}
                 className="min-h-11 inline-flex items-center justify-center rounded-full bg-forest px-6 text-sm font-semibold text-white hover:opacity-95 transition-opacity"
               >
-                {isUnpaidOrderStatus(latestActive.status) &&
-                latestActive.paymentMethod !== "cod_tunai"
+                {isAwaitingShippingStatus(latestActive.status)
+                  ? "Pantau Konfirmasi Ongkir"
+                  : isUnpaidOrderStatus(latestActive.status) &&
+                    latestActive.paymentMethod !== "cod_tunai"
                   ? "Bayar QRIS & Kirim Bukti"
                   : "Pantau Status Pesanan"}
               </Link>
@@ -790,6 +916,17 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
         className="grid gap-8 lg:grid-cols-12 lg:items-start"
       >
         <div className="lg:col-span-7 space-y-6">
+          {supabaseOffline && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-bg bg-sand p-4 text-sm text-ink"
+            >
+              <strong>Koneksi server toko sedang terganggu.</strong> Pembuatan
+              pesanan sementara dinonaktifkan agar data stok tetap akurat. Muat
+              ulang halaman beberapa saat lagi.
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -1073,10 +1210,14 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
             <ul ref={listRef} className="space-y-3">
               {items.map((item) => {
                 const live = liveVariantMap.get(item.variantId);
+                const isRemoved = !supabaseOffline && !live;
                 const liveStock = live ? live.stockQty : item.stockQty;
-                const hasLiveCap = typeof liveStock === "number";
-                const exceedsStock = hasLiveCap && item.quantity > liveStock;
-                const atMaxStock = hasLiveCap && item.quantity >= liveStock;
+                const displayPrice = live ? live.sellPrice : item.sellPrice;
+                const hasLiveCap = !isRemoved && typeof liveStock === "number";
+                const exceedsStock =
+                  isRemoved || (hasLiveCap && item.quantity > liveStock);
+                const atMaxStock =
+                  isRemoved || (hasLiveCap && item.quantity >= liveStock);
 
                 return (
                   <li
@@ -1096,6 +1237,8 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
                         alt={item.productName}
                         width="56"
                         height="56"
+                        loading="lazy"
+                        decoding="async"
                         className="h-14 w-14 shrink-0 rounded-lg border border-subtle object-cover bg-sand"
                       />
                       <div className="min-w-0">
@@ -1108,61 +1251,77 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                           <p className="text-xs font-semibold text-ink tabular-nums">
-                            {formatRupiah(item.sellPrice * item.quantity)}
+                            {formatRupiah(displayPrice * item.quantity)}
                           </p>
-                          {hasLiveCap && (
-                            <span
-                              className={`text-[11px] font-semibold tabular-nums ${
-                                liveStock <= 0 || exceedsStock
-                                  ? "text-chili-hover"
-                                  : "text-forest"
-                              }`}
-                            >
-                              {liveStock <= 0
-                                ? "Stok habis"
-                                : `Sisa stok: ${liveStock}`}
+                          {isRemoved ? (
+                            <span className="text-[11px] font-semibold text-chili-hover">
+                              Tidak lagi tersedia di katalog
                             </span>
+                          ) : (
+                            hasLiveCap && (
+                              <span
+                                className={`text-[11px] font-semibold tabular-nums ${
+                                  liveStock <= 0 || exceedsStock
+                                    ? "text-chili-hover"
+                                    : "text-forest"
+                                }`}
+                              >
+                                {liveStock <= 0
+                                  ? "Stok habis"
+                                  : `Sisa stok: ${liveStock}`}
+                              </span>
+                            )
                           )}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <motion.button
+                    {isRemoved ? (
+                      <button
                         type="button"
-                        onClick={() =>
-                          updateQuantity(
-                            item.variantId,
-                            item.quantity - 1,
-                            hasLiveCap ? liveStock : undefined
-                          )
-                        }
-                        aria-label={`Kurangi ${item.productName}`}
-                        {...pressProps}
-                        className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors"
+                        onClick={() => updateQuantity(item.variantId, 0)}
+                        className="min-h-11 rounded-md border border-chili bg-surface px-3.5 text-xs font-semibold text-chili-hover hover:bg-sand transition-colors"
                       >
-                        -
-                      </motion.button>
-                      <span className="min-w-7 text-center text-sm font-semibold text-ink tabular-nums">
-                        {item.quantity}
-                      </span>
-                      <motion.button
-                        type="button"
-                        disabled={atMaxStock}
-                        onClick={() =>
-                          updateQuantity(
-                            item.variantId,
-                            item.quantity + 1,
-                            hasLiveCap ? liveStock : undefined
-                          )
-                        }
-                        aria-label={`Tambah ${item.productName}`}
-                        {...getPressProps(reduceMotion, atMaxStock)}
-                        className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-40"
-                      >
-                        +
-                      </motion.button>
-                    </div>
+                        Hapus Item
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <motion.button
+                          type="button"
+                          onClick={() =>
+                            updateQuantity(
+                              item.variantId,
+                              item.quantity - 1,
+                              hasLiveCap ? liveStock : undefined
+                            )
+                          }
+                          aria-label={`Kurangi ${item.productName}`}
+                          {...pressProps}
+                          className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors"
+                        >
+                          -
+                        </motion.button>
+                        <span className="min-w-7 text-center text-sm font-semibold text-ink tabular-nums">
+                          {item.quantity}
+                        </span>
+                        <motion.button
+                          type="button"
+                          disabled={atMaxStock}
+                          onClick={() =>
+                            updateQuantity(
+                              item.variantId,
+                              item.quantity + 1,
+                              hasLiveCap ? liveStock : undefined
+                            )
+                          }
+                          aria-label={`Tambah ${item.productName}`}
+                          {...getPressProps(reduceMotion, atMaxStock)}
+                          className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-40"
+                        >
+                          +
+                        </motion.button>
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -1185,7 +1344,7 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
             <div className="flex justify-between gap-2">
               <dt className="text-muted">Subtotal Produk</dt>
               <dd className="font-semibold text-ink">
-                <SlidingRupiah amount={subtotal} />
+                <SlidingRupiah amount={effectiveSubtotal} />
               </dd>
             </div>
             <div className="flex justify-between gap-2">
@@ -1208,10 +1367,10 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
             </div>
             <div className="flex justify-between gap-2 border-t border-subtle pt-3 text-base">
               <dt className="font-bold text-ink">
-                {isOutOfTown ? "Total Produk + Packing" : "Total Tagihan"}
+                {isOutOfTown ? "Estimasi Produk + Packing" : "Total Tagihan"}
               </dt>
               <dd className="font-bold text-ink">
-                <SlidingRupiah amount={subtotal + packingFee} />
+                <SlidingRupiah amount={effectiveSubtotal + packingFee} />
               </dd>
             </div>
           </dl>
@@ -1221,12 +1380,16 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
             className="rounded-xl border border-subtle bg-surface p-3.5 text-xs leading-relaxed text-muted"
           >
             <p className="font-semibold text-ink">
-              {effectivePaymentMethod === "cod_tunai"
+              {isOutOfTown
+                ? "Pesanan luar kota menunggu input ongkir dari admin."
+                : effectivePaymentMethod === "cod_tunai"
                 ? "COD Tunai langsung masuk tahap Sedang Dikemas."
                 : "Batas pembayaran QRIS: 24 jam setelah checkout."}
             </p>
             <p className="mt-1">
-              {effectivePaymentMethod === "cod_tunai"
+              {isOutOfTown
+                ? "Stok produk langsung diamankan saat checkout. Admin akan menginput ongkir Shopee, lalu kode QRIS dan batas bayar 24 jam aktif di Cek Pesanan."
+                : effectivePaymentMethod === "cod_tunai"
                 ? "Stok langsung diamankan, lalu tim CimoFood mengemas 4 lapis dan mengunggah foto bukti packing sebelum kurir mengantar."
                 : "Scan QRIS TOKO ANDREAS dan unggah bukti bayar di halaman ini. Pesanan yang melewati 24 jam tanpa bukti bayar akan otomatis dibatalkan."}
             </p>
@@ -1234,15 +1397,17 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
 
           <motion.button
             type="submit"
-            disabled={submitting || stockIssues.length > 0}
+            disabled={submitting || supabaseOffline || stockIssues.length > 0}
             {...getPressProps(
               reduceMotion,
-              submitting || stockIssues.length > 0
+              submitting || supabaseOffline || stockIssues.length > 0
             )}
             className="min-h-12 w-full rounded-full bg-chili px-6 py-3 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-50"
           >
             {submitting
               ? "Memproses Pesanan..."
+              : isOutOfTown
+              ? "Buat Pesanan & Cek Ongkir Admin"
               : effectivePaymentMethod === "cod_tunai"
               ? "Buat Pesanan COD Sekarang"
               : "Buat Pesanan & Bayar QRIS"}

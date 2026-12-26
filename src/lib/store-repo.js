@@ -5,12 +5,13 @@ import {
   COURIERS,
   DEFAULT_PRODUCT_IMAGE_URL,
   DEFAULT_QRIS_IMAGE_URL,
-  INITIAL_PRODUCTS,
   INITIAL_SITE_SETTINGS,
   ORDER_STATUS_META,
   PAYMENT_DEADLINE_HOURS,
+  isAwaitingShippingStatus,
   isUnpaidOrderStatus,
 } from "./constants";
+import { INITIAL_PRODUCTS } from "./seed-data";
 import { generateOrderCode, normalizeWhatsapp } from "./pricing";
 import {
   createSupabaseAdminClient,
@@ -24,6 +25,7 @@ import {
 import {
   removeStorageObjectQuietly,
   resolveOrderMediaUrls,
+  resolveOrdersMediaUrlsBatch,
   uploadImageToBucket,
   validateImageUpload,
 } from "./media-storage";
@@ -58,11 +60,131 @@ const AUTO_EXPIRE_CANCEL_REASON =
   "Otomatis dibatalkan karena melewati batas waktu pembayaran 24 jam.";
 let memoryFallbackDb = null;
 
+const PUBLIC_VARIANT_COLUMNS =
+  "id, product_id, size_label, weight_grams, sell_price, shopee_price, is_available, stock_qty, stock_note, created_at";
+const MAX_ACTIVE_ORDERS_PER_USER = 3;
+const ACTIVE_ORDER_LIMIT_STATUSES = [
+  "menunggu_konfirmasi",
+  "menunggu_pembayaran",
+  "verifikasi_bayar",
+  "dibayar",
+  "dikemas",
+];
+
+function toPublicVariant(v) {
+  const normalized = normalizeVariant(v);
+  const { base_price: _hiddenBasePrice, ...publicFields } = normalized;
+  return publicFields;
+}
+
+function toPublicProduct(p) {
+  return {
+    ...p,
+    variants: (p.variants || []).map(toPublicVariant),
+  };
+}
+
+function maskPersonName(rawName) {
+  const parts = String(rawName || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "Pembeli";
+  return parts
+    .map((part) => {
+      if (part.length <= 2) return `${part[0]}*`;
+      return `${part.slice(0, 2)}${"*".repeat(Math.min(4, part.length - 2))}`;
+    })
+    .join(" ");
+}
+
+function maskWhatsapp(rawWa) {
+  const digits = String(rawWa || "").replace(/\D/g, "");
+  if (digits.length < 6) return "****";
+  return `${digits.slice(0, 4)}****${digits.slice(-2)}`;
+}
+
+function toBuyerOrderItem(item) {
+  if (!item) return item;
+  const { unit_base_price: _hiddenUnitBase, ...safeItem } = item;
+  return safeItem;
+}
+
+function toBuyerOrder(order, { redacted = false } = {}) {
+  if (!order) return null;
+  const hasPaymentProof = Boolean(
+    order.payment_proof_signed_url || order.payment_proof_url
+  );
+  const hasPackingProof = Boolean(
+    order.packing_proof_signed_url || order.packing_proof_url
+  );
+  const safeItems = (order.items || order.order_items || []).map(
+    toBuyerOrderItem
+  );
+
+  if (redacted) {
+    return {
+      order_code: order.order_code,
+      customer_name: maskPersonName(order.customer_name),
+      customer_whatsapp: maskWhatsapp(order.customer_whatsapp),
+      shipping_address: null,
+      courier: order.courier,
+      subtotal_sell: Number(order.subtotal_sell || 0),
+      packing_fee: Number(order.packing_fee || 0),
+      shipping_cost: Number(order.shipping_cost || 0),
+      total_amount: Number(order.total_amount || 0),
+      status: order.status,
+      payment_method: order.payment_method || "qris",
+      payment_expires_at: order.payment_expires_at || null,
+      cancel_reason: order.cancel_reason || null,
+      tracking_number: order.tracking_number || null,
+      notes: null,
+      referral_code: null,
+      created_at: order.created_at,
+      updated_at: order.updated_at,
+      has_payment_proof: hasPaymentProof,
+      has_packing_proof: hasPackingProof,
+      payment_proof_signed_url: null,
+      packing_proof_signed_url: null,
+      requires_login_for_details: true,
+      items: safeItems,
+    };
+  }
+
+  const {
+    subtotal_base: _hiddenSubtotalBase,
+    payment_proof_url: _hiddenPaymentPath,
+    packing_proof_url: _hiddenPackingPath,
+    payment_snap_token: _hiddenSnapToken,
+    payment_redirect_url: _hiddenRedirectUrl,
+    payment_order_id: _hiddenGatewayOrderId,
+    order_items: _hiddenRawItems,
+    ...safeRest
+  } = order;
+
+  return {
+    ...safeRest,
+    has_payment_proof: hasPaymentProof,
+    has_packing_proof: hasPackingProof,
+    requires_login_for_details: false,
+    items: safeItems,
+  };
+}
+
 function isOrderPaymentExpired(order) {
   if (!order) return false;
-  if (!isUnpaidOrderStatus(order.status)) return false;
   if (order.payment_proof_url) return false;
   if (order.payment_method === "cod_tunai") return false;
+
+  // Pesanan luar kota yang masih menunggu input ongkir admin tidak hangus otomatis.
+  if (isAwaitingShippingStatus(order.status)) {
+    if (!order.payment_expires_at) return false;
+    const explicitExpiry = new Date(order.payment_expires_at).getTime();
+    return explicitExpiry > 0 && explicitExpiry <= Date.now();
+  }
+
+  if (!isUnpaidOrderStatus(order.status)) return false;
+
   const expiresAt = order.payment_expires_at
     ? new Date(order.payment_expires_at).getTime()
     : order.created_at
@@ -93,16 +215,26 @@ function expireOverdueLocalOrders(db) {
   return changed;
 }
 
-async function expireOverdueSupabaseOrders(admin, onlyOrderId = null) {
+async function expireOverdueSupabaseOrders(admin, scope = null) {
+  const onlyOrderId =
+    typeof scope === "string" ? scope : scope?.onlyOrderId || null;
+  const onlyUserId =
+    typeof scope === "object" && scope ? scope.onlyUserId || null : null;
+
   const nowIso = new Date().toISOString();
   let query = admin
     .from("orders")
-    .select("id, status, payment_method, payment_proof_url, payment_expires_at, created_at, order_items(*)")
+    .select(
+      "id, status, payment_method, payment_proof_url, payment_expires_at, created_at, order_items(*)"
+    )
     .in("status", ["menunggu_pembayaran", "menunggu_konfirmasi"])
     .is("payment_proof_url", null);
 
   if (onlyOrderId) {
     query = query.eq("id", onlyOrderId);
+  }
+  if (onlyUserId) {
+    query = query.eq("user_id", onlyUserId);
   }
 
   const { data: candidates, error } = await query;
@@ -384,8 +516,8 @@ export async function getCatalogData() {
     const products = db.products
       .filter((p) => p.is_active)
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map(normalizeProduct);
-    return { products, isPreviewMode: true };
+      .map(toPublicProduct);
+    return { products, isPreviewMode: true, supabaseOffline: false };
   }
 
   try {
@@ -400,25 +532,32 @@ export async function getCatalogData() {
 
     const { data: variants, error: varError } = await supabase
       .from("product_variants")
-      .select("*")
+      .select(PUBLIC_VARIANT_COLUMNS)
       .order("weight_grams", { ascending: true });
 
     if (varError) throw new Error(varError.message);
 
-    const enriched = (products || []).map((p) => ({
-      ...p,
-      variants: (variants || [])
-        .filter((v) => v.product_id === p.id)
-        .map(normalizeVariant),
-    }));
+    const enriched = (products || []).map((p) =>
+      toPublicProduct({
+        ...p,
+        variants: (variants || []).filter((v) => v.product_id === p.id),
+      })
+    );
 
-    return { products: enriched, isPreviewMode: false };
+    return { products: enriched, isPreviewMode: false, supabaseOffline: false };
   } catch (err) {
     if (isSupabaseNetworkError(err)) {
+      if (process.env.NODE_ENV === "production") {
+        return {
+          products: [],
+          isPreviewMode: false,
+          supabaseOffline: true,
+        };
+      }
       const fallbackProducts = structuredClone(INITIAL_PRODUCTS)
         .filter((p) => p.is_active)
         .sort((a, b) => a.sort_order - b.sort_order)
-        .map(normalizeProduct);
+        .map(toPublicProduct);
       return {
         products: fallbackProducts,
         isPreviewMode: true,
@@ -538,26 +677,22 @@ export async function createOrder(input, options = {}) {
     throw new Error("Belum ada produk yang dipilih.");
   }
 
-  // Luar Kota via Shopee selalu wajib QRIS di awal; COD Purwokerto bebas pilih COD Tunai atau QRIS.
+  // Luar Kota via Shopee menunggu admin input ongkir; COD Purwokerto bisa COD Tunai atau QRIS langsung.
+  const isOutOfTown = courier === "Luar Kota via Shopee";
   const paymentMethod =
     courier === "COD Area Dekat" && requestedPaymentMethod === "cod_tunai"
       ? "cod_tunai"
       : "qris";
-  const initialStatus =
-    paymentMethod === "cod_tunai" ? "dikemas" : "menunggu_pembayaran";
+  const initialStatus = isOutOfTown
+    ? "menunggu_konfirmasi"
+    : paymentMethod === "cod_tunai"
+    ? "dikemas"
+    : "menunggu_pembayaran";
 
   const shippingAddress = rawShippingAddress;
 
-  const { products } = await getCatalogData();
   const { settings } = await getSiteSettings();
   const packingFee = Number(settings.packing_fee ?? 2000);
-
-  const variantMap = new Map();
-  for (const prod of products) {
-    for (const v of prod.variants || []) {
-      variantMap.set(v.id, { ...normalizeVariant(v), product_name: prod.name });
-    }
-  }
 
   // Merge duplicate variantIds so per-variant stock validation is exact.
   const mergedQtyMap = new Map();
@@ -570,54 +705,79 @@ export async function createOrder(input, options = {}) {
     mergedQtyMap.set(entry.variantId, prevQty + qty);
   }
 
-  let subtotalSell = 0;
-  let subtotalBase = 0;
-  const orderItems = [];
-  const stockDeductions = [];
-
-  for (const [variantId, qty] of mergedQtyMap.entries()) {
-    const variant = variantMap.get(variantId);
-    if (!variant) {
-      throw new Error("Salah satu varian produk tidak ditemukan.");
-    }
-    if (variant.stock_qty <= 0 || !variant.is_available) {
-      throw new Error(
-        `${variant.product_name} (${variant.size_label}) sedang habis.`
-      );
-    }
-    if (qty > variant.stock_qty) {
-      throw new Error(
-        `Stok ${variant.product_name} (${variant.size_label}) hanya tersisa ${variant.stock_qty}.`
-      );
-    }
-
-    subtotalSell += variant.sell_price * qty;
-    subtotalBase += variant.base_price * qty;
-    orderItems.push({
-      variant_id: variant.id,
-      product_name: variant.product_name,
-      size_label: variant.size_label,
-      quantity: qty,
-      unit_base_price: variant.base_price,
-      unit_sell_price: variant.sell_price,
-    });
-    stockDeductions.push({
-      variantId: variant.id,
-      delta: -qty,
-      label: `${variant.product_name} (${variant.size_label})`,
-    });
-  }
-
-  const orderCode = generateOrderCode();
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const paymentExpiresAt =
-    paymentMethod === "qris"
+    initialStatus === "menunggu_pembayaran"
       ? new Date(nowMs + PAYMENT_DEADLINE_MS).toISOString()
       : null;
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
+    if (expireOverdueLocalOrders(db)) {
+      await writeLocalDb(db);
+    }
+
+    if (userId) {
+      const activeCount = (db.orders || []).filter(
+        (o) =>
+          o.user_id === userId && ACTIVE_ORDER_LIMIT_STATUSES.includes(o.status)
+      ).length;
+      if (activeCount >= MAX_ACTIVE_ORDERS_PER_USER) {
+        throw new Error(
+          `Kamu masih memiliki ${activeCount} pesanan aktif yang belum selesai. Selesaikan atau batalkan pesanan sebelumnya terlebih dahulu.`
+        );
+      }
+    }
+
+    const variantMap = new Map();
+    for (const prod of db.products.filter((p) => p.is_active)) {
+      for (const v of prod.variants || []) {
+        variantMap.set(v.id, { ...normalizeVariant(v), product_name: prod.name });
+      }
+    }
+
+    let subtotalSell = 0;
+    let subtotalBase = 0;
+    const orderItems = [];
+    const stockDeductions = [];
+
+    for (const [variantId, qty] of mergedQtyMap.entries()) {
+      const variant = variantMap.get(variantId);
+      if (!variant) {
+        throw new Error("Salah satu varian produk tidak ditemukan atau sudah tidak aktif.");
+      }
+      if (variant.stock_qty <= 0 || !variant.is_available) {
+        throw new Error(`${variant.product_name} (${variant.size_label}) sedang habis.`);
+      }
+      if (qty > variant.stock_qty) {
+        throw new Error(
+          `Stok ${variant.product_name} (${variant.size_label}) hanya tersisa ${variant.stock_qty}.`
+        );
+      }
+      subtotalSell += variant.sell_price * qty;
+      subtotalBase += variant.base_price * qty;
+      orderItems.push({
+        variant_id: variant.id,
+        product_name: variant.product_name,
+        size_label: variant.size_label,
+        quantity: qty,
+        unit_base_price: variant.base_price,
+        unit_sell_price: variant.sell_price,
+      });
+      stockDeductions.push({
+        variantId: variant.id,
+        delta: -qty,
+        label: `${variant.product_name} (${variant.size_label})`,
+      });
+    }
+
+    const existingCodes = new Set((db.orders || []).map((o) => o.order_code));
+    let orderCode = generateOrderCode();
+    while (existingCodes.has(orderCode)) {
+      orderCode = generateOrderCode();
+    }
+
     adjustLocalStock(db.products, stockDeductions);
     const newOrder = {
       id: `ord-${nowMs}`,
@@ -654,53 +814,211 @@ export async function createOrder(input, options = {}) {
     };
     db.orders.unshift(newOrder);
     await writeLocalDb(db);
-    return { order: newOrder, settings };
+    return { order: toBuyerOrder(newOrder), settings };
   }
 
   const admin = createSupabaseAdminClient();
-  const rollbackStock = await adjustSupabaseStock(admin, stockDeductions);
 
-  const { data: orderRow, error: orderErr } = await admin
-    .from("orders")
-    .insert({
-      order_code: orderCode,
-      customer_name: customerName,
-      customer_whatsapp: customerWhatsapp,
-      shipping_address: shippingAddress,
-      courier,
-      subtotal_sell: subtotalSell,
-      subtotal_base: subtotalBase,
-      packing_fee: packingFee,
-      shipping_cost: 0,
-      total_amount: subtotalSell + packingFee,
-      status: initialStatus,
-      payment_method: paymentMethod,
-      payment_expires_at: paymentExpiresAt,
-      cancel_reason: null,
-      referral_code: referralCode,
-      notes: notes || null,
-      user_id: userId,
-    })
-    .select("*")
-    .single();
+  if (userId) {
+    await expireOverdueSupabaseOrders(admin, { onlyUserId: userId });
+    const { count: activeCount } = await admin
+      .from("orders")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .in("status", ACTIVE_ORDER_LIMIT_STATUSES);
 
-  if (orderErr) {
-    await rollbackStock();
-    throw new Error(orderErr.message);
+    if ((activeCount ?? 0) >= MAX_ACTIVE_ORDERS_PER_USER) {
+      throw new Error(
+        `Kamu masih memiliki ${activeCount} pesanan aktif yang belum selesai atau dikirim. Selesaikan atau batalkan pesanan sebelumnya terlebih dahulu.`
+      );
+    }
   }
 
-  const itemsWithOrderId = orderItems.map((it) => ({
-    ...it,
-    order_id: orderRow.id,
+  const rpcItems = Array.from(mergedQtyMap.entries()).map(([variantId, qty]) => ({
+    variant_id: variantId,
+    quantity: qty,
   }));
-  const { error: itemsErr } = await admin
-    .from("order_items")
-    .insert(itemsWithOrderId);
 
-  if (itemsErr) {
-    await admin.from("orders").delete().eq("id", orderRow.id);
-    await rollbackStock();
-    throw new Error(itemsErr.message);
+  let orderRow = null;
+  let useLegacyInsert = false;
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const orderCode = generateOrderCode();
+    const { data: createdOrderId, error: rpcErr } = await admin.rpc(
+      "cimofood_create_order_atomic",
+      {
+        p_order_code: orderCode,
+        p_customer_name: customerName,
+        p_customer_whatsapp: customerWhatsapp,
+        p_shipping_address: shippingAddress,
+        p_courier: courier,
+        p_packing_fee: packingFee,
+        p_status: initialStatus,
+        p_payment_method: paymentMethod,
+        p_payment_expires_at: paymentExpiresAt,
+        p_referral_code: referralCode,
+        p_notes: notes || null,
+        p_user_id: userId,
+        p_items: rpcItems,
+      }
+    );
+
+    if (!rpcErr && createdOrderId) {
+      const { data: fetched, error: fetchErr } = await admin
+        .from("orders")
+        .select("*, order_items(*)")
+        .eq("id", createdOrderId)
+        .single();
+      if (fetchErr || !fetched) {
+        throw new Error(fetchErr?.message || "Gagal memuat pesanan yang dibuat.");
+      }
+      orderRow = fetched;
+      break;
+    }
+
+    const errCode = String(rpcErr?.code || "");
+    const errMsg = String(rpcErr?.message || "");
+    if (errCode === "23505" && errMsg.includes("order_code")) {
+      continue;
+    }
+    if (
+      errCode === "PGRST202" ||
+      errCode === "42883" ||
+      errMsg.includes("cimofood_create_order_atomic")
+    ) {
+      useLegacyInsert = true;
+      break;
+    }
+    throw new Error(errMsg || "Gagal membuat pesanan.");
+  }
+
+  if (useLegacyInsert) {
+    // Fallback sementara bila fungsi RPC schema.sql belum dijalankan di Supabase.
+    const { data: activeProducts, error: prodErr } = await admin
+      .from("products")
+      .select("id, name")
+      .eq("is_active", true);
+    if (prodErr) throw new Error(prodErr.message);
+
+    const activeProdMap = new Map(
+      (activeProducts || []).map((p) => [p.id, p.name])
+    );
+    const { data: allVariants, error: varErr } = await admin
+      .from("product_variants")
+      .select("*");
+    if (varErr) throw new Error(varErr.message);
+
+    const variantMap = new Map();
+    for (const v of allVariants || []) {
+      const prodName = activeProdMap.get(v.product_id);
+      if (!prodName) continue;
+      variantMap.set(v.id, { ...normalizeVariant(v), product_name: prodName });
+    }
+
+    let subtotalSell = 0;
+    let subtotalBase = 0;
+    const orderItems = [];
+    const stockDeductions = [];
+
+    for (const [variantId, qty] of mergedQtyMap.entries()) {
+      const variant = variantMap.get(variantId);
+      if (!variant) {
+        throw new Error(
+          "Salah satu varian produk tidak ditemukan atau sudah tidak aktif."
+        );
+      }
+      if (variant.stock_qty <= 0 || !variant.is_available) {
+        throw new Error(
+          `${variant.product_name} (${variant.size_label}) sedang habis.`
+        );
+      }
+      if (qty > variant.stock_qty) {
+        throw new Error(
+          `Stok ${variant.product_name} (${variant.size_label}) hanya tersisa ${variant.stock_qty}.`
+        );
+      }
+
+      subtotalSell += variant.sell_price * qty;
+      subtotalBase += variant.base_price * qty;
+      orderItems.push({
+        variant_id: variant.id,
+        product_name: variant.product_name,
+        size_label: variant.size_label,
+        quantity: qty,
+        unit_base_price: variant.base_price,
+        unit_sell_price: variant.sell_price,
+      });
+      stockDeductions.push({
+        variantId: variant.id,
+        delta: -qty,
+        label: `${variant.product_name} (${variant.size_label})`,
+      });
+    }
+
+    const rollbackStock = await adjustSupabaseStock(admin, stockDeductions);
+
+    let insertedOrder = null;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const orderCode = generateOrderCode();
+      const { data: created, error: orderErr } = await admin
+        .from("orders")
+        .insert({
+          order_code: orderCode,
+          customer_name: customerName,
+          customer_whatsapp: customerWhatsapp,
+          shipping_address: shippingAddress,
+          courier,
+          subtotal_sell: subtotalSell,
+          subtotal_base: subtotalBase,
+          packing_fee: packingFee,
+          shipping_cost: 0,
+          total_amount: subtotalSell + packingFee,
+          status: initialStatus,
+          payment_method: paymentMethod,
+          payment_expires_at: paymentExpiresAt,
+          cancel_reason: null,
+          referral_code: referralCode,
+          notes: notes || null,
+          user_id: userId,
+        })
+        .select("*")
+        .single();
+
+      if (!orderErr && created) {
+        insertedOrder = created;
+        break;
+      }
+      if (String(orderErr?.code || "") === "23505") {
+        continue;
+      }
+      await rollbackStock();
+      throw new Error(orderErr?.message || "Gagal menyimpan pesanan.");
+    }
+
+    if (!insertedOrder) {
+      await rollbackStock();
+      throw new Error("Gagal menghasilkan kode pesanan unik. Coba lagi.");
+    }
+
+    const itemsWithOrderId = orderItems.map((it) => ({
+      ...it,
+      order_id: insertedOrder.id,
+    }));
+    const { error: itemsErr } = await admin
+      .from("order_items")
+      .insert(itemsWithOrderId);
+
+    if (itemsErr) {
+      await admin.from("orders").delete().eq("id", insertedOrder.id);
+      await rollbackStock();
+      throw new Error(itemsErr.message);
+    }
+
+    orderRow = { ...insertedOrder, order_items: orderItems };
+  }
+
+  if (!orderRow) {
+    throw new Error("Gagal menghasilkan kode pesanan unik. Silakan coba lagi.");
   }
 
   if (userId) {
@@ -732,7 +1050,8 @@ export async function createOrder(input, options = {}) {
     }
   }
 
-  return { order: { ...orderRow, items: orderItems }, settings };
+  const enriched = await enrichOrderWithMedia(admin, orderRow);
+  return { order: toBuyerOrder(enriched), settings };
 }
 
 export async function trackOrder(orderCode, whatsapp, options = {}) {
@@ -760,7 +1079,11 @@ export async function trackOrder(orderCode, whatsapp, options = {}) {
         "Pesanan tidak ditemukan. Periksa kembali kode pesanan dan nomor WhatsApp."
       );
     }
-    return { order: await enrichOrderWithMedia(null, found), settings };
+    const isRedacted = Boolean(found.user_id && (!userId || found.user_id !== userId));
+    const enriched = isRedacted
+      ? found
+      : await enrichOrderWithMedia(null, found);
+    return { order: toBuyerOrder(enriched, { redacted: isRedacted }), settings };
   }
 
   const admin = createSupabaseAdminClient();
@@ -777,7 +1100,7 @@ export async function trackOrder(orderCode, whatsapp, options = {}) {
       candidate &&
       normalizeWhatsapp(candidate.customer_whatsapp) === cleanWa
   );
-  const order = candidate && (ownsOrder || waMatches) ? candidate : null;
+  let order = candidate && (ownsOrder || waMatches) ? candidate : null;
 
   if (!order) {
     throw new Error(
@@ -786,7 +1109,9 @@ export async function trackOrder(orderCode, whatsapp, options = {}) {
   }
 
   if (isOrderPaymentExpired(order)) {
-    const expired = await expireOverdueSupabaseOrders(admin, order.id);
+    const expired = await expireOverdueSupabaseOrders(admin, {
+      onlyOrderId: order.id,
+    });
     if (expired > 0) {
       const { data: refreshed } = await admin
         .from("orders")
@@ -794,12 +1119,21 @@ export async function trackOrder(orderCode, whatsapp, options = {}) {
         .eq("id", order.id)
         .single();
       if (refreshed) {
-        return { order: await enrichOrderWithMedia(admin, refreshed), settings };
+        order = refreshed;
       }
     }
   }
 
-  return { order: await enrichOrderWithMedia(admin, order), settings };
+  // Samarkan alamat rumah & foto bukti bila pesanan milik akun dibuka tanpa login pemiliknya.
+  const isRedacted = Boolean(order.user_id && !ownsOrder);
+  if (isRedacted) {
+    return { order: toBuyerOrder(order, { redacted: true }), settings };
+  }
+
+  return {
+    order: toBuyerOrder(await enrichOrderWithMedia(admin, order)),
+    settings,
+  };
 }
 
 export async function attachPaymentProof({
@@ -811,7 +1145,10 @@ export async function attachPaymentProof({
 }) {
   const cleanCode = String(orderCode || "").trim().toUpperCase();
   const cleanWa = normalizeWhatsapp(whatsapp);
-  const { ext, toDataUrl } = validateImageUpload({ fileBuffer, mimeType });
+  const { ext, mimeType: verifiedMime, toDataUrl } = validateImageUpload({
+    fileBuffer,
+    mimeType,
+  });
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -827,6 +1164,11 @@ export async function attachPaymentProof({
       throw new Error("Pesanan tidak ditemukan atau bukan milik akun ini.");
     }
     const current = db.orders[idx];
+    if (isAwaitingShippingStatus(current.status)) {
+      throw new Error(
+        "Admin belum menginput ongkos kirim luar kota. Tunggu konfirmasi ongkir dari admin terlebih dahulu."
+      );
+    }
     if (current.status === "dibatalkan") {
       throw new Error(
         current.cancel_reason ||
@@ -843,7 +1185,9 @@ export async function attachPaymentProof({
     }
     db.orders[idx].updated_at = new Date().toISOString();
     await writeLocalDb(db);
-    return { order: await enrichOrderWithMedia(null, db.orders[idx]) };
+    return {
+      order: toBuyerOrder(await enrichOrderWithMedia(null, db.orders[idx])),
+    };
   }
 
   const admin = createSupabaseAdminClient();
@@ -868,8 +1212,14 @@ export async function attachPaymentProof({
   }
   const existing = candidate;
 
+  if (isAwaitingShippingStatus(existing.status)) {
+    throw new Error(
+      "Admin belum menginput ongkos kirim luar kota. Tunggu konfirmasi ongkir dari admin terlebih dahulu sebelum mengunggah bukti bayar."
+    );
+  }
+
   if (isOrderPaymentExpired(existing)) {
-    await expireOverdueSupabaseOrders(admin, existing.id);
+    await expireOverdueSupabaseOrders(admin, { onlyOrderId: existing.id });
     throw new Error(
       "Batas waktu pembayaran 24 jam sudah berakhir. Pesanan otomatis dibatalkan dan stok telah dikembalikan."
     );
@@ -890,7 +1240,7 @@ export async function attachPaymentProof({
     bucket: "payment-proofs",
     objectPath: storagePath,
     fileBuffer,
-    mimeType,
+    mimeType: verifiedMime,
   });
 
   const nextStatus = isUnpaidOrderStatus(existing.status)
@@ -915,11 +1265,27 @@ export async function attachPaymentProof({
     "payment-proofs",
     existing.payment_proof_url
   );
-  return { order: await enrichOrderWithMedia(admin, updated) };
+  return { order: toBuyerOrder(await enrichOrderWithMedia(admin, updated)) };
+}
+
+function canBuyerCancelOrder(order) {
+  if (!order) return false;
+  if (isAwaitingShippingStatus(order.status) || isUnpaidOrderStatus(order.status)) {
+    return true;
+  }
+  // Pembeli COD tunai boleh membatalkan sendiri selama admin belum mengunggah foto packing.
+  if (
+    order.payment_method === "cod_tunai" &&
+    order.status === "dikemas" &&
+    !order.packing_proof_url
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
- * Cancels an unpaid order on behalf of the buyer and immediately restores variant stock.
+ * Cancels an eligible unpaid or unpacked COD order on behalf of the buyer and restores variant stock.
  */
 export async function cancelOrderByBuyer({
   orderCode,
@@ -932,7 +1298,7 @@ export async function cancelOrderByBuyer({
     throw new Error("Kode pesanan wajib disertakan.");
   }
 
-  const buyerCancelReason = "Dibatalkan oleh pembeli sebelum pembayaran.";
+  const buyerCancelReason = "Dibatalkan oleh pembeli sebelum pengiriman.";
   const nowIso = new Date().toISOString();
 
   if (!isSupabaseConfigured()) {
@@ -950,11 +1316,11 @@ export async function cancelOrderByBuyer({
     }
     const existing = db.orders[idx];
     if (existing.status === "dibatalkan") {
-      return { order: await enrichOrderWithMedia(null, existing) };
+      return { order: toBuyerOrder(await enrichOrderWithMedia(null, existing)) };
     }
-    if (!isUnpaidOrderStatus(existing.status)) {
+    if (!canBuyerCancelOrder(existing)) {
       throw new Error(
-        "Pesanan yang sudah dibayar atau sedang diproses tidak dapat dibatalkan sendiri."
+        "Pesanan yang sudah dibayar, sudah difoto packing, atau sedang dikirim tidak dapat dibatalkan sendiri."
       );
     }
     adjustLocalStock(
@@ -973,7 +1339,9 @@ export async function cancelOrderByBuyer({
       updated_at: nowIso,
     };
     await writeLocalDb(db);
-    return { order: await enrichOrderWithMedia(null, db.orders[idx]) };
+    return {
+      order: toBuyerOrder(await enrichOrderWithMedia(null, db.orders[idx])),
+    };
   }
 
   const admin = createSupabaseAdminClient();
@@ -999,15 +1367,15 @@ export async function cancelOrderByBuyer({
   const existing = candidate;
 
   if (existing.status === "dibatalkan") {
-    return { order: await enrichOrderWithMedia(admin, existing) };
+    return { order: toBuyerOrder(await enrichOrderWithMedia(admin, existing)) };
   }
-  if (!isUnpaidOrderStatus(existing.status)) {
+  if (!canBuyerCancelOrder(existing)) {
     throw new Error(
-      "Pesanan yang sudah dibayar atau sedang diproses tidak dapat dibatalkan sendiri."
+      "Pesanan yang sudah dibayar, sudah difoto packing, atau sedang dikirim tidak dapat dibatalkan sendiri."
     );
   }
 
-  const { data: updated, error: updateErr } = await admin
+  let updateQuery = admin
     .from("orders")
     .update({
       status: "dibatalkan",
@@ -1016,7 +1384,13 @@ export async function cancelOrderByBuyer({
       updated_at: nowIso,
     })
     .eq("id", existing.id)
-    .eq("status", existing.status)
+    .eq("status", existing.status);
+
+  if (existing.status === "dikemas") {
+    updateQuery = updateQuery.is("packing_proof_url", null);
+  }
+
+  const { data: updated, error: updateErr } = await updateQuery
     .select("*, order_items(*)")
     .maybeSingle();
 
@@ -1038,7 +1412,7 @@ export async function cancelOrderByBuyer({
     // Abaikan jika varian produk sudah dihapus admin
   }
 
-  return { order: await enrichOrderWithMedia(admin, updated) };
+  return { order: toBuyerOrder(await enrichOrderWithMedia(admin, updated)) };
 }
 
 /**
@@ -1067,7 +1441,7 @@ export async function confirmOrderReceipt({
     }
     const existing = db.orders[idx];
     if (existing.status === "selesai") {
-      return { order: await enrichOrderWithMedia(null, existing) };
+      return { order: toBuyerOrder(await enrichOrderWithMedia(null, existing)) };
     }
     if (existing.status !== "dikirim") {
       throw new Error(
@@ -1077,7 +1451,9 @@ export async function confirmOrderReceipt({
     db.orders[idx].status = "selesai";
     db.orders[idx].updated_at = new Date().toISOString();
     await writeLocalDb(db);
-    return { order: await enrichOrderWithMedia(null, db.orders[idx]) };
+    return {
+      order: toBuyerOrder(await enrichOrderWithMedia(null, db.orders[idx])),
+    };
   }
 
   const admin = createSupabaseAdminClient();
@@ -1103,7 +1479,7 @@ export async function confirmOrderReceipt({
   const existing = candidate;
 
   if (existing.status === "selesai") {
-    return { order: await enrichOrderWithMedia(admin, existing) };
+    return { order: toBuyerOrder(await enrichOrderWithMedia(admin, existing)) };
   }
   if (existing.status !== "dikirim") {
     throw new Error(
@@ -1122,7 +1498,7 @@ export async function confirmOrderReceipt({
     .single();
 
   if (updateErr) throw new Error(updateErr.message);
-  return { order: await enrichOrderWithMedia(admin, updated) };
+  return { order: toBuyerOrder(await enrichOrderWithMedia(admin, updated)) };
 }
 
 export async function getAuthenticatedAdmin() {
@@ -1300,6 +1676,11 @@ export async function registerCustomer({
   if (!isValidCustomerEmail(cleanEmail)) {
     throw new Error("Format alamat email tidak valid.");
   }
+  if (getAllowedAdminEmails().includes(cleanEmail)) {
+    throw new Error(
+      "Email ini terdaftar sebagai email pengelola dan tidak dapat didaftarkan melalui halaman pembeli."
+    );
+  }
   if (!cleanWa || cleanWa.length < 9) {
     throw new Error("Nomor HP / WhatsApp tidak valid (minimal 9 digit).");
   }
@@ -1421,18 +1802,6 @@ export async function signInCustomer({ email, password }) {
   }
 
   const admin = createSupabaseAdminClient();
-  if (
-    isAuthorizedAdminUser(data.user) &&
-    data.user?.app_metadata?.role !== "admin"
-  ) {
-    try {
-      await admin.auth.admin.updateUserById(data.user.id, {
-        app_metadata: { ...(data.user.app_metadata || {}), role: "admin" },
-      });
-    } catch {
-      // Abaikan jika sinkronisasi metadata admin gagal sementara
-    }
-  }
 
   let { data: profile } = await admin
     .from("profiles")
@@ -1550,6 +1919,49 @@ export async function changeCustomerPassword({
   return { ok: true };
 }
 
+const userExpiryLastChecked = new Map();
+const USER_EXPIRY_COOLDOWN_MS = 60_000;
+const DEFAULT_ADMIN_ORDER_LIMIT = 200;
+const DEFAULT_USER_ORDER_LIMIT = 100;
+
+async function enrichOrdersBatchWithMedia(admin, rows = []) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const mediaList = await resolveOrdersMediaUrlsBatch(admin, rows);
+  return rows.map((row, idx) => {
+    const { order_items, ...rest } = row;
+    return {
+      ...rest,
+      items: order_items || rest.items || [],
+      ...(mediaList[idx] || {
+        payment_proof_signed_url: null,
+        packing_proof_signed_url: null,
+      }),
+    };
+  });
+}
+
+async function resolveUserEmailsByIds(admin, userIds = []) {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  const emailMap = new Map();
+  if (uniqueIds.length === 0) return emailMap;
+
+  // Ambil email tepat untuk ID akun yang muncul pada halaman pesanan agar tidak terpotong batas 200 user.
+  const chunkSize = 10;
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const slice = uniqueIds.slice(i, i + chunkSize);
+    const results = await Promise.allSettled(
+      slice.map((uid) => admin.auth.admin.getUserById(uid))
+    );
+    for (let j = 0; j < results.length; j += 1) {
+      const res = results[j];
+      if (res.status === "fulfilled" && res.value?.data?.user?.email) {
+        emailMap.set(slice[j], res.value.data.user.email);
+      }
+    }
+  }
+  return emailMap;
+}
+
 export async function listUserOrders(userId) {
   const { settings } = await getSiteSettings();
   if (!userId || !isSupabaseConfigured()) {
@@ -1557,32 +1969,40 @@ export async function listUserOrders(userId) {
   }
 
   const admin = createSupabaseAdminClient();
-  await expireOverdueSupabaseOrders(admin);
+  const now = Date.now();
+  const lastChecked = userExpiryLastChecked.get(userId) || 0;
+  if (now - lastChecked >= USER_EXPIRY_COOLDOWN_MS) {
+    userExpiryLastChecked.set(userId, now);
+    await expireOverdueSupabaseOrders(admin, { onlyUserId: userId });
+  }
 
   const { data, error } = await admin
     .from("orders")
     .select("*, order_items(*)")
     .eq("user_id", userId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(DEFAULT_USER_ORDER_LIMIT);
 
   if (error) throw new Error(error.message);
 
-  const orders = await Promise.all(
-    (data || []).map((row) => enrichOrderWithMedia(admin, row))
-  );
+  const enrichedList = await enrichOrdersBatchWithMedia(admin, data || []);
+  const orders = enrichedList.map((row) => toBuyerOrder(row));
 
   return { orders, settings };
 }
 
-export async function listAdminOrders() {
+export async function listAdminOrders(options = {}) {
+  const limit = Math.max(
+    1,
+    Math.min(500, Math.round(Number(options?.limit || DEFAULT_ADMIN_ORDER_LIMIT)))
+  );
+
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
     if (expireOverdueLocalOrders(db)) {
       await writeLocalDb(db);
     }
-    return Promise.all(
-      db.orders.map((order) => enrichOrderWithMedia(null, order))
-    );
+    return enrichOrdersBatchWithMedia(null, db.orders.slice(0, limit));
   }
 
   const admin = createSupabaseAdminClient();
@@ -1591,39 +2011,24 @@ export async function listAdminOrders() {
   const { data, error } = await admin
     .from("orders")
     .select("*, order_items(*)")
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(limit);
 
   if (error) throw new Error(error.message);
 
-  const userEmailMap = new Map();
-  const hasLinkedUsers = (data || []).some((row) => Boolean(row.user_id));
-  if (hasLinkedUsers) {
-    try {
-      const { data: usersPage } = await admin.auth.admin.listUsers({
-        page: 1,
-        perPage: 200,
-      });
-      for (const u of usersPage?.users || []) {
-        if (u.id && u.email) {
-          userEmailMap.set(u.id, u.email);
-        }
-      }
-    } catch {
-      // Abaikan jika gagal memuat daftar email akun
-    }
-  }
+  const rows = data || [];
+  const linkedUserIds = rows.map((row) => row.user_id).filter(Boolean);
+  const [enrichedList, userEmailMap] = await Promise.all([
+    enrichOrdersBatchWithMedia(admin, rows),
+    resolveUserEmailsByIds(admin, linkedUserIds).catch(() => new Map()),
+  ]);
 
-  return Promise.all(
-    (data || []).map(async (row) => {
-      const enriched = await enrichOrderWithMedia(admin, row);
-      return {
-        ...enriched,
-        customer_account_email: row.user_id
-          ? userEmailMap.get(row.user_id) || null
-          : null,
-      };
-    })
-  );
+  return enrichedList.map((enriched, idx) => ({
+    ...enriched,
+    customer_account_email: rows[idx]?.user_id
+      ? userEmailMap.get(rows[idx].user_id) || null
+      : null,
+  }));
 }
 
 export async function updateAdminOrder(orderId, payload) {
@@ -1716,6 +2121,9 @@ export async function updateAdminOrder(orderId, payload) {
       current.status !== "menunggu_pembayaran"
     ) {
       nextExpiresAt = new Date(nowMs + PAYMENT_DEADLINE_MS).toISOString();
+      resolvedCancelReason = null;
+    } else if (resolvedStatus === "menunggu_konfirmasi") {
+      nextExpiresAt = null;
       resolvedCancelReason = null;
     } else if (resolvedStatus === "dibatalkan") {
       nextExpiresAt = null;
@@ -1829,6 +2237,9 @@ export async function updateAdminOrder(orderId, payload) {
     updateFields.payment_expires_at = new Date(
       nowMs + PAYMENT_DEADLINE_MS
     ).toISOString();
+    updateFields.cancel_reason = null;
+  } else if (resolvedStatus === "menunggu_konfirmasi") {
+    updateFields.payment_expires_at = null;
     updateFields.cancel_reason = null;
   } else if (resolvedStatus === "dibatalkan") {
     updateFields.payment_expires_at = null;
@@ -2047,7 +2458,7 @@ export async function createProduct(payload) {
       bucket: "product-images",
       objectPath: uploadedObjectPath,
       fileBuffer: payload.imageFile.fileBuffer,
-      mimeType: payload.imageFile.mimeType,
+      mimeType: validatedImage.mimeType,
       isPublic: true,
     });
     imageUrl = publicUrl || DEFAULT_PRODUCT_IMAGE_URL;
@@ -2332,6 +2743,14 @@ export async function updateVariant(variantId, payload) {
       updates.stock_qty = 0;
       updates.is_available = false;
     } else {
+      const { data: currentVar } = await admin
+        .from("product_variants")
+        .select("stock_qty")
+        .eq("id", variantId)
+        .maybeSingle();
+      if (!currentVar || Number(currentVar.stock_qty ?? 0) <= 0) {
+        updates.stock_qty = 1;
+      }
       updates.is_available = true;
     }
   }
@@ -2453,7 +2872,7 @@ export async function updateProduct(productId, payload) {
       bucket: "product-images",
       objectPath: uploadedObjectPath,
       fileBuffer: payload.imageFile.fileBuffer,
-      mimeType: payload.imageFile.mimeType,
+      mimeType: validatedImage.mimeType,
       isPublic: true,
     });
     updates.image_url = publicUrl || DEFAULT_PRODUCT_IMAGE_URL;
@@ -2495,12 +2914,9 @@ export async function updateProduct(productId, payload) {
 export async function getBackendReadiness() {
   const supabaseConfigured = isSupabaseConfigured();
   const adminEmails = getAllowedAdminEmails();
-  const midtransConfigured = Boolean(
-    isRealEnvValue(process.env.MIDTRANS_SERVER_KEY) &&
-      isRealEnvValue(process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY)
-  );
-  const midtransProduction =
-    cleanEnvValue(process.env.MIDTRANS_IS_PRODUCTION) === "true";
+  const midtransCfg = getMidtransConfig();
+  const midtransConfigured = midtransCfg.configured;
+  const midtransProduction = midtransCfg.isProduction;
 
   if (!supabaseConfigured) {
     return {
@@ -2619,7 +3035,10 @@ export async function updateSiteSettings(payload) {
  * Uploads or replaces the store QRIS image in public storage bucket product-images.
  */
 export async function uploadStoreQrisImage({ fileBuffer, mimeType }) {
-  const { ext, toDataUrl } = validateImageUpload({ fileBuffer, mimeType });
+  const { ext, mimeType: verifiedMime, toDataUrl } = validateImageUpload({
+    fileBuffer,
+    mimeType,
+  });
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -2644,7 +3063,7 @@ export async function uploadStoreQrisImage({ fileBuffer, mimeType }) {
     bucket: "product-images",
     objectPath,
     fileBuffer,
-    mimeType,
+    mimeType: verifiedMime,
     isPublic: true,
   });
 
@@ -2715,7 +3134,10 @@ export async function attachPackingProof({ orderId, fileBuffer, mimeType }) {
   if (!orderId) {
     throw new Error("ID pesanan wajib disertakan.");
   }
-  const { ext, toDataUrl } = validateImageUpload({ fileBuffer, mimeType });
+  const { ext, mimeType: verifiedMime, toDataUrl } = validateImageUpload({
+    fileBuffer,
+    mimeType,
+  });
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -2742,7 +3164,7 @@ export async function attachPackingProof({ orderId, fileBuffer, mimeType }) {
     bucket: "payment-proofs",
     objectPath: storagePath,
     fileBuffer,
-    mimeType,
+    mimeType: verifiedMime,
   });
 
   const { data: updated, error: updateErr } = await admin
@@ -2919,12 +3341,53 @@ async function applyMidtransNotificationToOrder({ admin, order, payload }) {
   };
 }
 
+async function loadVerifiedOrderForMidtrans({ orderCode, whatsapp, userId }) {
+  const cleanCode = String(orderCode || "").trim().toUpperCase();
+  const cleanWa = normalizeWhatsapp(whatsapp);
+  if (!cleanCode || (!cleanWa && !userId)) {
+    throw new Error("Masukkan kode pesanan dan nomor WhatsApp.");
+  }
+
+  if (!isSupabaseConfigured()) {
+    const db = await readLocalDb();
+    const found = db.orders.find((o) => {
+      if (o.order_code.toUpperCase() !== cleanCode) return false;
+      if (o.user_id) return Boolean(userId && o.user_id === userId);
+      return Boolean(cleanWa && normalizeWhatsapp(o.customer_whatsapp) === cleanWa);
+    });
+    if (!found) {
+      throw new Error("Pesanan tidak ditemukan atau perlu masuk akun pemiliknya.");
+    }
+    return { admin: null, order: await enrichOrderWithMedia(null, found) };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: candidate, error } = await admin
+    .from("orders")
+    .select("*, order_items(*)")
+    .eq("order_code", cleanCode)
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  if (!candidate) throw new Error("Pesanan tidak ditemukan.");
+  if (candidate.user_id) {
+    if (!userId || candidate.user_id !== userId) {
+      throw new Error("Silakan masuk dengan akun pemilik pesanan ini.");
+    }
+  } else if (!cleanWa || normalizeWhatsapp(candidate.customer_whatsapp) !== cleanWa) {
+    throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
+  }
+
+  return { admin, order: await enrichOrderWithMedia(admin, candidate) };
+}
+
 /**
  * Creates or reuses a Midtrans Snap token for an order ready for payment.
  */
 export async function createMidtransPaymentSession({
   orderCode,
   whatsapp,
+  userId = null,
   originUrl = "",
   forceNew = false,
 }) {
@@ -2935,7 +3398,11 @@ export async function createMidtransPaymentSession({
     );
   }
 
-  const { order } = await trackOrder(orderCode, whatsapp);
+  const { admin, order } = await loadVerifiedOrderForMidtrans({
+    orderCode,
+    whatsapp,
+    userId,
+  });
   if (order.status === "menunggu_konfirmasi") {
     throw new Error(
       "Admin belum mengonfirmasi stok dan ongkos kirim. Tunggu ongkir terisi sebelum membayar."
@@ -2947,7 +3414,7 @@ export async function createMidtransPaymentSession({
   if (["dibayar", "dikemas", "dikirim", "selesai"].includes(order.status)) {
     return {
       alreadyPaid: true,
-      order,
+      order: toBuyerOrder(order),
       clientKey: cfg.clientKey,
       snapScriptUrl: cfg.snapScriptUrl,
     };
@@ -2955,8 +3422,6 @@ export async function createMidtransPaymentSession({
   if (Number(order.total_amount || 0) <= 0) {
     throw new Error("Total tagihan pesanan belum valid.");
   }
-
-  const admin = isSupabaseConfigured() ? createSupabaseAdminClient() : null;
 
   if (order.payment_order_id && order.payment_snap_token && !forceNew) {
     const existingStatus = await fetchMidtransTransactionStatus(
@@ -2971,7 +3436,7 @@ export async function createMidtransPaymentSession({
         });
         return {
           alreadyPaid: true,
-          order: reconciled.order,
+          order: toBuyerOrder(reconciled.order),
           clientKey: cfg.clientKey,
           snapScriptUrl: cfg.snapScriptUrl,
         };
@@ -2990,7 +3455,7 @@ export async function createMidtransPaymentSession({
           gatewayOrderId: order.payment_order_id,
           clientKey: cfg.clientKey,
           snapScriptUrl: cfg.snapScriptUrl,
-          order,
+          order: toBuyerOrder(order),
         };
       }
     } else {
@@ -3001,7 +3466,7 @@ export async function createMidtransPaymentSession({
         gatewayOrderId: order.payment_order_id,
         clientKey: cfg.clientKey,
         snapScriptUrl: cfg.snapScriptUrl,
-        order,
+        order: toBuyerOrder(order),
       };
     }
   }
@@ -3035,7 +3500,7 @@ export async function createMidtransPaymentSession({
         gatewayOrderId,
         clientKey: cfg.clientKey,
         snapScriptUrl: cfg.snapScriptUrl,
-        order: await enrichOrderWithMedia(null, db.orders[idx]),
+        order: toBuyerOrder(await enrichOrderWithMedia(null, db.orders[idx])),
       };
     }
   }
@@ -3062,7 +3527,7 @@ export async function createMidtransPaymentSession({
     gatewayOrderId,
     clientKey: cfg.clientKey,
     snapScriptUrl: cfg.snapScriptUrl,
-    order: await enrichOrderWithMedia(admin, updated),
+    order: toBuyerOrder(await enrichOrderWithMedia(admin, updated)),
   };
 }
 
@@ -3137,20 +3602,27 @@ export async function processMidtransWebhook(payload) {
 /**
  * Actively queries Midtrans Core API transaction status for buyer checkout reconciliation (ideal for localhost).
  */
-export async function syncMidtransPaymentStatus({ orderCode, whatsapp }) {
-  const { order } = await trackOrder(orderCode, whatsapp);
+export async function syncMidtransPaymentStatus({
+  orderCode,
+  whatsapp,
+  userId = null,
+}) {
+  const { admin, order } = await loadVerifiedOrderForMidtrans({
+    orderCode,
+    whatsapp,
+    userId,
+  });
   if (!order.payment_order_id) {
-    return { synced: false, order, transactionStatus: null };
+    return { synced: false, order: toBuyerOrder(order), transactionStatus: null };
   }
 
   const remoteStatus = await fetchMidtransTransactionStatus(
     order.payment_order_id
   );
   if (!remoteStatus) {
-    return { synced: false, order, transactionStatus: null };
+    return { synced: false, order: toBuyerOrder(order), transactionStatus: null };
   }
 
-  const admin = isSupabaseConfigured() ? createSupabaseAdminClient() : null;
   const reconciled = await applyMidtransNotificationToOrder({
     admin,
     order,
@@ -3159,7 +3631,7 @@ export async function syncMidtransPaymentStatus({ orderCode, whatsapp }) {
 
   return {
     synced: true,
-    order: reconciled.order,
+    order: toBuyerOrder(reconciled.order),
     paid: reconciled.paid,
     transactionStatus: reconciled.transactionStatus,
   };

@@ -325,13 +325,21 @@ export function OrderProgressTracker({
   const currentIdx = Math.max(0, getOrderFlowStepIndex(status));
   const progressRatio = currentIdx === 0 ? 0.04 : currentIdx / 4;
 
+  const isAwaitingShipping = status === "menunggu_konfirmasi";
+
   const steps = [
     {
       id: "unpaid",
       num: "01",
-      title: isCodCash ? "Pesanan Masuk" : "Belum Bayar",
+      title: isCodCash
+        ? "Pesanan Masuk"
+        : isAwaitingShipping
+        ? "Menunggu Ongkir"
+        : "Belum Bayar",
       desc: isCodCash
         ? "COD tunai tercatat & stok dikunci"
+        : isAwaitingShipping
+        ? "Admin menghitung ongkir luar kota"
         : "Bayar QRIS & unggah bukti (24 jam)",
       Icon: UnpaidQrisSvg,
     },

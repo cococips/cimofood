@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { getAuthenticatedUser, trackOrder } from "@/lib/store-repo";
 
 export async function GET(request) {
+  const limited = enforceRateLimit(request, {
+    namespace: "order-track",
+    limit: 30,
+    windowMs: 10 * 60 * 1000,
+    message: "Terlalu banyak permintaan pelacakan pesanan. Coba lagi beberapa menit lagi.",
+  });
+  if (limited) return limited;
+
   try {
     const user = await getAuthenticatedUser();
     const { searchParams } = new URL(request.url);

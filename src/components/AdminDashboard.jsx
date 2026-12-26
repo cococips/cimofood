@@ -11,6 +11,7 @@ import {
   DEFAULT_QRIS_IMAGE_URL,
   LOW_STOCK_THRESHOLD,
   ORDER_STATUS_META,
+  isAwaitingShippingStatus,
   isUnpaidOrderStatus,
 } from "@/lib/constants";
 import {
@@ -28,6 +29,7 @@ import {
 import { OrderCountdown } from "./OrderCountdown";
 
 const ORDER_TABS = [
+  { id: "menunggu_ongkir", label: "Input Ongkir" },
   { id: "belum_bayar", label: "Belum Bayar" },
   { id: "verifikasi", label: "Cek Bukti Bayar" },
   { id: "dikemas", label: "Perlu Dikemas" },
@@ -47,6 +49,9 @@ function getOrderToneBadgeClass(tone) {
 }
 
 function getInitialAdminOrderTab(orderList = []) {
+  if (orderList.some((o) => isAwaitingShippingStatus(o.status))) {
+    return "menunggu_ongkir";
+  }
   if (orderList.some((o) => o.status === "verifikasi_bayar")) {
     return "verifikasi";
   }
@@ -769,6 +774,9 @@ export function AdminDashboard({
   }
 
   const orderCounts = useMemo(() => {
+    const menunggu_ongkir = orders.filter((o) =>
+      isAwaitingShippingStatus(o.status)
+    ).length;
     const belum_bayar = orders.filter((o) =>
       isUnpaidOrderStatus(o.status)
     ).length;
@@ -783,6 +791,7 @@ export function AdminDashboard({
       ["selesai", "dibatalkan"].includes(o.status)
     ).length;
     return {
+      menunggu_ongkir,
       belum_bayar,
       verifikasi,
       dikemas,
@@ -795,6 +804,9 @@ export function AdminDashboard({
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
       if (orderFilter === "semua") return true;
+      if (orderFilter === "menunggu_ongkir") {
+        return isAwaitingShippingStatus(o.status);
+      }
       if (orderFilter === "belum_bayar") return isUnpaidOrderStatus(o.status);
       if (orderFilter === "verifikasi") return o.status === "verifikasi_bayar";
       if (orderFilter === "dikemas") {
@@ -952,13 +964,25 @@ export function AdminDashboard({
 
         {activeNav === "orders" && (
           <section className="space-y-4">
-            {(orderCounts.verifikasi > 0 || orderCounts.dikemas > 0) && (
+            {(orderCounts.menunggu_ongkir > 0 ||
+              orderCounts.verifikasi > 0 ||
+              orderCounts.dikemas > 0) && (
               <div
                 role="status"
                 className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-bg/50 bg-sand px-4 py-3 text-xs sm:text-sm"
               >
                 <p className="font-semibold text-ink">
                   Perlu tindakan admin:{" "}
+                  {orderCounts.menunggu_ongkir > 0 && (
+                    <span className="text-amber-ink">
+                      {orderCounts.menunggu_ongkir} pesanan luar kota menunggu
+                      input ongkir
+                    </span>
+                  )}
+                  {orderCounts.menunggu_ongkir > 0 &&
+                  (orderCounts.verifikasi > 0 || orderCounts.dikemas > 0)
+                    ? " · "
+                    : ""}
                   {orderCounts.verifikasi > 0 && (
                     <span className="text-chili-hover">
                       {orderCounts.verifikasi} bukti bayar menunggu verifikasi
@@ -975,6 +999,16 @@ export function AdminDashboard({
                   )}
                 </p>
                 <div className="flex flex-wrap gap-2">
+                  {orderCounts.menunggu_ongkir > 0 &&
+                    orderFilter !== "menunggu_ongkir" && (
+                      <button
+                        type="button"
+                        onClick={() => setOrderFilter("menunggu_ongkir")}
+                        className="min-h-9 rounded-full bg-amber-bg px-3.5 text-xs font-semibold text-white hover:opacity-95"
+                      >
+                        Buka Input Ongkir
+                      </button>
+                    )}
                   {orderCounts.verifikasi > 0 && orderFilter !== "verifikasi" && (
                     <button
                       type="button"
@@ -1000,7 +1034,9 @@ export function AdminDashboard({
             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
               <div>
                 <h1 className="font-display text-2xl font-bold text-ink">
-                  {orderFilter === "belum_bayar"
+                  {orderFilter === "menunggu_ongkir"
+                    ? `Input Ongkir Luar Kota (${filteredOrders.length})`
+                    : orderFilter === "belum_bayar"
                     ? `Belum Bayar (${filteredOrders.length})`
                     : orderFilter === "verifikasi"
                     ? `Cek Bukti Bayar (${filteredOrders.length})`
@@ -1013,10 +1049,9 @@ export function AdminDashboard({
                     : `Semua Pesanan (${filteredOrders.length})`}
                 </h1>
                 <p className="mt-0.5 max-w-2xl text-xs text-muted">
-                  Alur Seller: verifikasi bukti bayar QRIS, kemas 4 lapis lalu
-                  wajib unggah foto bukti packing sebelum menandai Dikirim.
-                  Pesanan QRIS belum bayar otomatis batal dan mengembalikan stok
-                  setelah 24 jam.
+                  Alur Seller: input ongkir luar kota agar tagihan QRIS aktif,
+                  verifikasi bukti bayar QRIS, kemas 4 lapis lalu wajib unggah
+                  foto bukti packing sebelum menandai Dikirim.
                 </p>
               </div>
 
@@ -1025,7 +1060,10 @@ export function AdminDashboard({
                   const count = orderCounts[t.id] ?? 0;
                   const active = orderFilter === t.id;
                   const isUrgent =
-                    (t.id === "verifikasi" || t.id === "dikemas") && count > 0;
+                    (t.id === "menunggu_ongkir" ||
+                      t.id === "verifikasi" ||
+                      t.id === "dikemas") &&
+                    count > 0;
                   return (
                     <button
                       key={t.id}
@@ -1084,7 +1122,9 @@ export function AdminDashboard({
             {filteredOrders.length === 0 ? (
               <div className="rounded-2xl border border-subtle bg-surface p-8 text-center">
                 <p className="font-semibold text-ink">
-                  {orderFilter === "belum_bayar"
+                  {orderFilter === "menunggu_ongkir"
+                    ? "Tidak ada pesanan luar kota yang menunggu input ongkir."
+                    : orderFilter === "belum_bayar"
                     ? "Tidak ada pesanan yang menunggu pembayaran QRIS."
                     : orderFilter === "verifikasi"
                     ? "Belum ada bukti pembayaran QRIS yang menunggu verifikasi."
@@ -1125,6 +1165,9 @@ export function AdminDashboard({
                         shortLabel: order.status,
                         tone: "amber",
                       };
+                      const isWaitingShipping = isAwaitingShippingStatus(
+                        order.status
+                      );
                       const isUnpaid = isUnpaidOrderStatus(order.status);
                       const isVerifying = order.status === "verifikasi_bayar";
                       const isPacking =
@@ -1222,6 +1265,15 @@ export function AdminDashboard({
                           </td>
                           <td className="px-4 py-3.5 align-top text-right">
                             <div className="flex flex-wrap justify-end gap-1.5">
+                              {isWaitingShipping && (
+                                <button
+                                  type="button"
+                                  onClick={() => openOrderDrawer(order)}
+                                  className="min-h-11 rounded-md bg-amber-bg px-3 text-xs font-semibold text-white hover:opacity-95"
+                                >
+                                  Input Ongkir
+                                </button>
+                              )}
                               {isVerifying && (
                                 <button
                                   type="button"
@@ -2156,11 +2208,15 @@ export function AdminDashboard({
                 </div>
                 <div className="rounded-xl border border-subtle bg-canvas p-4">
                   <dt className="text-xs text-muted">
-                    Estimasi Sisihan Infak 2,5% Ujrah
+                    Estimasi Sisihan Infak 2,5% (dari Ujrah Kotor)
                   </dt>
                   <dd className="mt-1 text-xl font-bold text-ink tabular-nums">
                     {formatRupiah(Math.round(summary.totalUjrahGross * 0.025))}
                   </dd>
+                  <p className="mt-1 text-[11px] text-muted">
+                    Acuan awal; perhitungan final mengikuti laba bersih setelah
+                    biaya operasional.
+                  </p>
                 </div>
               </dl>
 
@@ -2448,6 +2504,7 @@ export function AdminDashboard({
       </main>
 
       {selectedOrder && (() => {
+        const isWaitingShipping = isAwaitingShippingStatus(selectedOrder.status);
         const isUnpaid = isUnpaidOrderStatus(selectedOrder.status);
         const isVerifying = selectedOrder.status === "verifikasi_bayar";
         const isPacking =
@@ -2461,19 +2518,23 @@ export function AdminDashboard({
         const isCodCash = selectedOrder.payment_method === "cod_tunai";
         const hasPackingPhoto = Boolean(selectedOrder.packing_proof_signed_url);
         const hasPaymentPhoto = Boolean(selectedOrder.payment_proof_signed_url);
+        const previewTotalWithEditShipping =
+          Number(selectedOrder.subtotal_sell || 0) +
+          Number(selectedOrder.packing_fee || 0) +
+          Math.max(0, Math.round(Number(editShipping || 0)));
         const waShareUrl = `https://wa.me/${normalizeWhatsapp(
           selectedOrder.customer_whatsapp
         )}?text=${encodeURIComponent(
           `Halo ${selectedOrder.customer_name}, update pesanan CimoFood ${selectedOrder.order_code} (${getCourierLabel(
             selectedOrder.courier
           )}): total ${formatRupiah(
-            Number(selectedOrder.subtotal_sell) +
-              Number(selectedOrder.packing_fee) +
-              Number(editShipping || 0)
+            previewTotalWithEditShipping
           )}.${editTracking ? ` Nomor resi: ${editTracking}.` : ""}`
         )}`;
 
-        const stageSubtitle = isUnpaid
+        const stageSubtitle = isWaitingShipping
+          ? "Tahap 1: Input Ongkos Kirim Luar Kota"
+          : isUnpaid
           ? "Tahap 1: Menunggu Pembayaran QRIS (24 Jam)"
           : isVerifying
           ? "Tahap 2: Verifikasi Bukti Pembayaran QRIS"
@@ -2602,6 +2663,67 @@ export function AdminDashboard({
                   </div>
                 </div>
               </div>
+
+              {isWaitingShipping && (
+                <div className="rounded-xl border border-amber-bg/50 bg-sand p-4 space-y-3.5">
+                  <div>
+                    <p className="text-sm font-bold text-ink">
+                      Input Ongkos Kirim Luar Kota &amp; Aktifkan Tagihan QRIS
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted">
+                      Cek alamat pengiriman di atas lalu masukkan nominal ongkir
+                      luar kota / Shopee. Setelah disimpan, tagihan final
+                      otomatis tampil di halaman Cek Pesanan pembeli beserta
+                      kode QRIS (batas bayar 24 jam).
+                    </p>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="confirm-shipping-input"
+                      className="block text-xs font-semibold text-ink"
+                    >
+                      Ongkos Kirim Luar Kota / Shopee (Rp)
+                    </label>
+                    <input
+                      id="confirm-shipping-input"
+                      type="number"
+                      min="0"
+                      value={editShipping}
+                      onChange={(e) => setEditShipping(e.target.value)}
+                      placeholder="Contoh: 12000"
+                      className="mt-1 min-h-11 w-full rounded-md border border-control bg-surface px-3 text-sm font-semibold tabular-nums"
+                    />
+                    <p className="mt-1.5 text-xs font-semibold text-ink tabular-nums">
+                      Total tagihan final ke pembeli:{" "}
+                      <span className="text-forest">
+                        {formatRupiah(previewTotalWithEditShipping)}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={savingOrder}
+                      onClick={() => persistOrderUpdate("menunggu_pembayaran")}
+                      className="min-h-11 flex-1 rounded-full bg-forest px-4 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                    >
+                      {savingOrder
+                        ? "Menyimpan..."
+                        : "Simpan Ongkir & Aktifkan Tagihan QRIS"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingOrder}
+                      onClick={() => persistOrderUpdate("dibatalkan")}
+                      className="min-h-11 rounded-full border border-chili bg-canvas px-4 text-xs font-semibold text-chili-hover hover:bg-surface disabled:opacity-60"
+                    >
+                      Batalkan
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {isUnpaid && (
                 <div className="space-y-4">

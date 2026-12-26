@@ -124,10 +124,21 @@ function buildStatusTransitionCopy(order) {
     };
   }
   if (status === "menunggu_pembayaran") {
+    const hadShippingUpdate = Number(order.shipping_cost || 0) > 0;
     return {
-      title: `Menunggu pembayaran ${code}`,
+      title: hadShippingUpdate
+        ? `Ongkir ${code} sudah siap, lanjut bayar QRIS`
+        : `Menunggu pembayaran ${code}`,
+      message: hadShippingUpdate
+        ? "Admin sudah memperbarui ongkir luar kota. Scan QRIS dan unggah bukti bayar dalam 24 jam."
+        : "Segera scan QRIS dan unggah bukti bayar yang jelas sebelum batas waktu berakhir.",
+    };
+  }
+  if (status === "menunggu_konfirmasi") {
+    return {
+      title: `Menunggu ongkir admin ${code}`,
       message:
-        "Admin meminta unggah ulang bukti bayar QRIS yang jelas sebelum batas waktu berakhir.",
+        "Pesanan luar kota sedang dihitung ongkos kirimnya oleh admin sebelum pembayaran QRIS dibuka.",
     };
   }
   const meta = ORDER_STATUS_META[status];
@@ -215,10 +226,14 @@ export function upsertRecentOrder(
   const previous = existingIdx !== -1 ? existing[existingIdx] : null;
 
   const hasPaymentProof = Boolean(
-    order.payment_proof_signed_url || order.payment_proof_url
+    order.has_payment_proof ||
+      order.payment_proof_signed_url ||
+      order.payment_proof_url
   );
   const hasPackingProof = Boolean(
-    order.packing_proof_signed_url || order.packing_proof_url
+    order.has_packing_proof ||
+      order.packing_proof_signed_url ||
+      order.packing_proof_url
   );
 
   const entry = {
@@ -239,11 +254,13 @@ export function upsertRecentOrder(
         ? order.cancel_reason
         : previous?.cancelReason || null,
     hasPaymentProof:
+      order.has_payment_proof !== undefined ||
       order.payment_proof_signed_url !== undefined ||
       order.payment_proof_url !== undefined
         ? hasPaymentProof
         : Boolean(previous?.hasPaymentProof),
     hasPackingProof:
+      order.has_packing_proof !== undefined ||
       order.packing_proof_signed_url !== undefined ||
       order.packing_proof_url !== undefined
         ? hasPackingProof
@@ -400,7 +417,9 @@ export function reconcileAccountOrderNotifications(userId, orders, options = {})
     if (!order?.order_code) continue;
     const code = String(order.order_code).trim().toUpperCase();
     const hasPackingProof = Boolean(
-      order.packing_proof_signed_url || order.packing_proof_url
+      order.has_packing_proof ||
+        order.packing_proof_signed_url ||
+        order.packing_proof_url
     );
     const snapshot = {
       status: order.status || "menunggu_pembayaran",
@@ -457,10 +476,14 @@ export function toOrderSummaryItem(order) {
     paymentExpiresAt: order.payment_expires_at || null,
     cancelReason: order.cancel_reason || null,
     hasPaymentProof: Boolean(
-      order.payment_proof_signed_url || order.payment_proof_url
+      order.has_payment_proof ||
+        order.payment_proof_signed_url ||
+        order.payment_proof_url
     ),
     hasPackingProof: Boolean(
-      order.packing_proof_signed_url || order.packing_proof_url
+      order.has_packing_proof ||
+        order.packing_proof_signed_url ||
+        order.packing_proof_url
     ),
     totalAmount: Number(order.total_amount || 0),
     shippingCost: Number(order.shipping_cost || 0),

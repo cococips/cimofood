@@ -313,6 +313,155 @@ create policy "Authenticated users read own order_items"
     )
   );
 
+-- Hak akses eksplisit agar kompatibel dengan proyek Supabase baru (Data API hardened default)
+grant usage on schema public to anon, authenticated, service_role;
+
+grant all privileges on
+  public.products,
+  public.product_variants,
+  public.orders,
+  public.order_items,
+  public.payment_events,
+  public.site_settings,
+  public.profiles
+  to service_role;
+
+grant usage, select on all sequences in schema public to service_role;
+
+grant select on public.products to anon, authenticated;
+grant select on public.site_settings to anon, authenticated;
+grant select, insert, update on public.profiles to authenticated;
+
+-- Kunci kolom harga modal (base_price, subtotal_base, unit_base_price) & token/path sensitif dari anon/authenticated
+revoke select on public.product_variants from anon, authenticated;
+grant select (
+  id, product_id, size_label, weight_grams, sell_price, shopee_price,
+  is_available, stock_qty, stock_note, created_at
+) on public.product_variants to anon, authenticated;
+
+revoke select on public.orders from anon, authenticated;
+grant select (
+  id, order_code, customer_name, customer_whatsapp, shipping_address, courier,
+  subtotal_sell, packing_fee, shipping_cost, total_amount, status,
+  payment_provider, payment_method, payment_reference, payment_fee, paid_at,
+  payment_expires_at, cancel_reason, tracking_number, referral_code, notes,
+  user_id, created_at, updated_at
+) on public.orders to authenticated;
+
+revoke select on public.order_items from anon, authenticated;
+grant select (
+  id, order_id, variant_id, product_name, size_label, quantity, unit_sell_price
+) on public.order_items to authenticated;
+
+-- Fungsi RPC atomik untuk memotong stok dan membuat pesanan dalam satu transaksi database
+create or replace function public.cimofood_create_order_atomic(
+  p_order_code text,
+  p_customer_name text,
+  p_customer_whatsapp text,
+  p_shipping_address text,
+  p_courier text,
+  p_packing_fee integer,
+  p_status text,
+  p_payment_method text,
+  p_payment_expires_at timestamptz,
+  p_referral_code text,
+  p_notes text,
+  p_user_id uuid,
+  p_items jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_item jsonb;
+  v_variant record;
+  v_qty integer;
+  v_subtotal_sell integer := 0;
+  v_subtotal_base integer := 0;
+  v_order_id uuid;
+begin
+  if p_items is null or jsonb_array_length(p_items) = 0 then
+    raise exception 'Belum ada produk yang dipilih.';
+  end if;
+
+  for v_item in
+    select elem
+    from jsonb_array_elements(p_items) as elem
+    order by elem->>'variant_id'
+  loop
+    v_qty := (v_item->>'quantity')::integer;
+    if v_qty is null or v_qty <= 0 or v_qty > 100 then
+      raise exception 'Jumlah item tidak valid.';
+    end if;
+
+    select pv.id, pv.size_label, pv.base_price, pv.sell_price, pv.stock_qty, pv.is_available, p.name as product_name, p.is_active
+      into v_variant
+    from public.product_variants pv
+    join public.products p on p.id = pv.product_id
+    where pv.id = (v_item->>'variant_id')::uuid
+    for update of pv;
+
+    if not found or not v_variant.is_active then
+      raise exception 'Salah satu varian produk tidak ditemukan atau sudah tidak aktif.';
+    end if;
+
+    if v_variant.stock_qty <= 0 or not v_variant.is_available then
+      raise exception '% (%) sedang habis.', v_variant.product_name, v_variant.size_label;
+    end if;
+
+    if v_qty > v_variant.stock_qty then
+      raise exception 'Stok % (%) hanya tersisa %.', v_variant.product_name, v_variant.size_label, v_variant.stock_qty;
+    end if;
+
+    update public.product_variants
+      set stock_qty = stock_qty - v_qty
+    where id = v_variant.id;
+
+    v_subtotal_sell := v_subtotal_sell + (v_variant.sell_price * v_qty);
+    v_subtotal_base := v_subtotal_base + (v_variant.base_price * v_qty);
+  end loop;
+
+  insert into public.orders (
+    order_code, customer_name, customer_whatsapp, shipping_address, courier,
+    subtotal_sell, subtotal_base, packing_fee, shipping_cost, total_amount,
+    status, payment_method, payment_expires_at, cancel_reason,
+    referral_code, notes, user_id
+  ) values (
+    p_order_code, p_customer_name, p_customer_whatsapp, p_shipping_address, p_courier,
+    v_subtotal_sell, v_subtotal_base, p_packing_fee, 0, v_subtotal_sell + p_packing_fee,
+    p_status, p_payment_method, p_payment_expires_at, null,
+    p_referral_code, p_notes, p_user_id
+  )
+  returning id into v_order_id;
+
+  insert into public.order_items (
+    order_id, variant_id, product_name, size_label, quantity, unit_base_price, unit_sell_price
+  )
+  select
+    v_order_id,
+    pv.id,
+    p.name,
+    pv.size_label,
+    (elem->>'quantity')::integer,
+    pv.base_price,
+    pv.sell_price
+  from jsonb_array_elements(p_items) as elem
+  join public.product_variants pv on pv.id = (elem->>'variant_id')::uuid
+  join public.products p on p.id = pv.product_id;
+
+  return v_order_id;
+end;
+$$;
+
+revoke all on function public.cimofood_create_order_atomic(
+  text, text, text, text, text, integer, text, text, timestamptz, text, text, uuid, jsonb
+) from public, anon, authenticated;
+grant execute on function public.cimofood_create_order_atomic(
+  text, text, text, text, text, integer, text, text, timestamptz, text, text, uuid, jsonb
+) to service_role;
+
 -- Storage buckets
 insert into storage.buckets (id, name, public)
 values ('product-images', 'product-images', true)

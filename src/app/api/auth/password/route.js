@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { changeCustomerPassword } from "@/lib/store-repo";
 
 export async function POST(request) {
+  const limited = enforceRateLimit(request, {
+    namespace: "customer-password",
+    limit: 6,
+    windowMs: 15 * 60 * 1000,
+    message: "Terlalu banyak percobaan ubah kata sandi. Coba lagi nanti.",
+  });
+  if (limited) return limited;
+
   try {
     const body = await request.json();
     const result = await changeCustomerPassword({

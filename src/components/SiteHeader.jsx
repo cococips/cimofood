@@ -5,7 +5,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { ORDER_STATUS_META, isUnpaidOrderStatus } from "@/lib/constants";
+import {
+  ORDER_STATUS_META,
+  isAwaitingShippingStatus,
+  isUnpaidOrderStatus,
+} from "@/lib/constants";
 import {
   EASE,
   SPRING,
@@ -81,6 +85,7 @@ export function SiteHeader() {
 
   const primaryActive =
     unpaidOrders[0] ||
+    activeOrders.find((item) => isAwaitingShippingStatus(item.status)) ||
     activeOrders.find((item) => item.status === "dikirim") ||
     activeOrders.find((item) => item.status === "dikemas") ||
     activeOrders.find((item) => item.status === "verifikasi_bayar") ||
@@ -196,6 +201,7 @@ export function SiteHeader() {
   }
 
   function getBannerCtaText(status) {
+    if (isAwaitingShippingStatus(status)) return "Cek Status Ongkir";
     if (isUnpaidOrderStatus(status)) return "Bayar QRIS & Kirim Bukti";
     if (status === "verifikasi_bayar") return "Lihat Status Verifikasi";
     if (status === "dikemas" || status === "dibayar") {

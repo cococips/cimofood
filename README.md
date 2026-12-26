@@ -1,36 +1,34 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# CimoFood
 
-## Getting Started
+Website etalase dan pemesanan digital resmi untuk produk keripik **UMKM Cimoring** (produksi mandiri sejak 2017, berizin PIRT dan bersertifikat Halal). Dikembangkan oleh Kelompok 2 Teknik Informatika, Universitas Muhammadiyah Purwokerto (2026).
 
-First, run the development server:
+## Fitur Utama
+- **Beranda (`/`)**: Kisah UMKM Cimoring, etalase varian rasa dengan sisa stok real-time, visualisasi SOP kemasan aman 4 lapis, dan panduan alur pemesanan.
+- **Katalog (`/katalog`)**: Filter kategori (varian rasa & hampers), pencarian cepat, pilihan ukuran kemasan (`200 g`, `250 g`, `500 g`, `Bal 2 kg`, bundling hampers), dan keranjang belanja.
+- **Akun & Checkout (`/masuk`, `/daftar`, `/akun`, `/checkout`)**: Pengisian otomatis data penerima & alamat, penguncian stok atomik, COD Purwokerto (Tunai atau QRIS) serta Luar Kota via Shopee (konfirmasi ongkir admin lalu QRIS 24 jam).
+- **Cek Pesanan (`/cek-pesanan`)**: Pelacakan progres 5 tahap, unggah bukti bayar QRIS, foto dokumentasi packing 4 lapis, nomor resi, dan konfirmasi penerimaan.
+- **Dasbor Pengelola (`/admin`)**: Antrean pesanan per tahap (termasuk Input Ongkir, Cek Bukti Bayar, Perlu Dikemas dengan syarat wajib foto packing), manajemen produk/ukuran/stok, rekap omzet/setoran/ujrah, Export CSV, dan pengaturan toko.
+
+## Tech Stack
+- **Framework**: Next.js 16 (App Router, JavaScript, `src/proxy.js`)
+- **Styling & Motion**: Tailwind CSS v4, `motion`, `@formkit/auto-animate`, `sonner`
+- **Backend & Storage**: Supabase (PostgreSQL + RLS, Auth, Storage)
+- **Hosting**: Netlify (`@netlify/plugin-nextjs`, Node.js 22)
+
+## Menjalankan Secara Lokal
+1. Salin `.env.example` menjadi `.env` dan isi kredensial Supabase serta `ADMIN_EMAILS`.
+2. Ikuti panduan penyiapan database di [SUPABASE_SETUP.md](./SUPABASE_SETUP.md).
+3. Jalankan perintah berikut:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Buka `http://localhost:3000` di browser.
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Perintah Validasi
+```bash
+npm run lint
+npm run build
+```

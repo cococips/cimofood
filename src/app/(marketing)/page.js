@@ -6,7 +6,7 @@ import { getCatalogData, getSiteSettings } from "@/lib/store-repo";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [{ products }, { settings }] = await Promise.all([
+  const [{ products, supabaseOffline }, { settings }] = await Promise.all([
     getCatalogData(),
     getSiteSettings(),
   ]);
@@ -15,7 +15,11 @@ export default async function HomePage() {
     <>
       <SiteHeader />
       <main id="main-content" className="flex-1">
-        <LandingExperience products={products} settings={settings} />
+        <LandingExperience
+          products={products}
+          settings={settings}
+          supabaseOffline={Boolean(supabaseOffline)}
+        />
       </main>
       <SiteFooter settings={settings} />
     </>

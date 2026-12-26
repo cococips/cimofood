@@ -1,7 +1,10 @@
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { TrackOrderView } from "@/components/TrackOrderView";
-import { isUnpaidOrderStatus } from "@/lib/constants";
+import {
+  isAwaitingShippingStatus,
+  isUnpaidOrderStatus,
+} from "@/lib/constants";
 import {
   getAuthenticatedUser,
   getSiteSettings,
@@ -22,6 +25,7 @@ function pickPriorityOrder(orders = []) {
       (item) =>
         isUnpaidOrderStatus(item.status) && item.payment_method !== "cod_tunai"
     ) ||
+    orders.find((item) => isAwaitingShippingStatus(item.status)) ||
     orders.find((item) => item.status === "dikirim") ||
     orders.find((item) => item.status === "dikemas") ||
     orders.find((item) => item.status === "verifikasi_bayar") ||
@@ -73,7 +77,9 @@ export default async function CekPesananPage({ searchParams }) {
         },
       };
       initialCode = data.order.order_code;
-      initialWa = data.order.customer_whatsapp;
+      initialWa = data.order.requires_login_for_details
+        ? wa
+        : data.order.customer_whatsapp;
     } catch (err) {
       initialError = err.message;
     }

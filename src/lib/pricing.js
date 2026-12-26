@@ -17,12 +17,19 @@ export function normalizeWhatsapp(phone) {
   return digits;
 }
 
+const ORDER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 export function generateOrderCode() {
   const now = new Date();
   const y = String(now.getFullYear()).slice(-2);
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const bytes = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(bytes);
+  let rand = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    rand += ORDER_CODE_ALPHABET[bytes[i] % ORDER_CODE_ALPHABET.length];
+  }
   return `CF-${y}${m}${d}-${rand}`;
 }
 

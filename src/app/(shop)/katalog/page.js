@@ -11,7 +11,7 @@ export const metadata = {
 };
 
 export default async function KatalogPage() {
-  const [{ products }, { settings }] = await Promise.all([
+  const [{ products, supabaseOffline }, { settings }] = await Promise.all([
     getCatalogData(),
     getSiteSettings(),
   ]);
@@ -30,6 +30,7 @@ export default async function KatalogPage() {
           <CatalogView
             products={products}
             packingFee={Number(settings?.packing_fee ?? 2000)}
+            supabaseOffline={Boolean(supabaseOffline)}
           />
         </Suspense>
       </main>

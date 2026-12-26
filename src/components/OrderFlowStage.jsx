@@ -30,8 +30,8 @@ const ORDER_BEATS = [
     id: 2,
     num: "03",
     title: "Bayar QRIS 24 Jam atau COD Tunai",
-    desc: "Untuk QRIS TOKO ANDREAS, unggah bukti bayar di website dalam batas waktu 24 jam agar langsung masuk tahap Verifikasi. Area Purwokerto juga bisa pilih COD tunai yang langsung masuk tahap Dikemas.",
-    note: "Batas bayar QRIS 24 jam, otomatis batal jika melewati waktu.",
+    desc: "Untuk luar kota, admin menginput ongkir terlebih dahulu lalu membuka tagihan QRIS 24 jam. Area Purwokerto bisa langsung scan QRIS atau pilih COD tunai yang langsung masuk tahap Dikemas.",
+    note: "Batas bayar QRIS 24 jam sejak tagihan aktif, otomatis batal jika melewati waktu.",
   },
   {
     id: 3,

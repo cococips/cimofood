@@ -3,13 +3,17 @@ import { cleanEnvValue, isRealEnvValue } from "./supabase/config";
 
 /**
  * Reads and normalizes Midtrans Sandbox/Production configuration from environment variables.
+ * Requires explicit MIDTRANS_ENABLED=true so sandbox routes stay closed during QRIS-only launch.
  */
 export function getMidtransConfig() {
+  const enabledFlag =
+    cleanEnvValue(process.env.MIDTRANS_ENABLED).toLowerCase() === "true";
   const isProduction =
     cleanEnvValue(process.env.MIDTRANS_IS_PRODUCTION) === "true";
   const clientKey = cleanEnvValue(process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY);
   const serverKey = cleanEnvValue(process.env.MIDTRANS_SERVER_KEY);
-  const configured = isRealEnvValue(clientKey) && isRealEnvValue(serverKey);
+  const configured =
+    enabledFlag && isRealEnvValue(clientKey) && isRealEnvValue(serverKey);
 
   const snapBaseUrl = isProduction
     ? "https://app.midtrans.com"
@@ -19,6 +23,7 @@ export function getMidtransConfig() {
     : "https://api.sandbox.midtrans.com";
 
   return {
+    enabledFlag,
     isProduction,
     clientKey,
     serverKey,

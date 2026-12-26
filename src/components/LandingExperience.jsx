@@ -1,6 +1,6 @@
-﻿"use client";
+"use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   MotionConfig,
@@ -17,6 +17,7 @@ import {
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
+import { useCart } from "./CartProvider";
 import { SectionReveal } from "./motion/MotionPrimitives";
 import { SectionBackdrop } from "./motion/SectionBackdrop";
 import { VarianShowcase } from "./VarianShowcase";
@@ -43,10 +44,21 @@ const RESELLER_POINTS = [
 
 const MotionLink = motion.create(Link);
 
-export function LandingExperience({ products, settings }) {
+export function LandingExperience({
+  products,
+  settings,
+  supabaseOffline = false,
+}) {
   const heroRef = useRef(null);
   const closingRef = useRef(null);
   const reduceMotion = useSafeReducedMotion();
+  const { setPackingFee } = useCart();
+
+  useEffect(() => {
+    if (settings?.packing_fee !== undefined && settings?.packing_fee !== null) {
+      setPackingFee(Number(settings.packing_fee));
+    }
+  }, [settings?.packing_fee, setPackingFee]);
 
   const hampersProduct = products.find((p) => p.category === "hampers");
   const hampersVariants = hampersProduct?.variants || [];
@@ -113,6 +125,12 @@ export function LandingExperience({ products, settings }) {
           aria-labelledby="hero-heading"
           className="relative overflow-hidden bg-canvas"
         >
+          {supabaseOffline && (
+            <div className="border-b border-amber-bg bg-sand px-4 py-3 text-center text-xs font-medium text-ink sm:text-sm">
+              Koneksi server data stok sedang mengalami gangguan sementara.
+              Muat ulang halaman beberapa saat lagi untuk melihat stok terbaru.
+            </div>
+          )}
           <SectionBackdrop targetRef={heroRef} variant="hero" />
           <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-12 lg:py-14">
             <div className="grid items-center gap-8 md:grid-cols-12 lg:gap-14">
@@ -296,6 +314,8 @@ export function LandingExperience({ products, settings }) {
                     alt="Paket hampers bundling Cimoring untuk hadiah dan oleh-oleh"
                     width="600"
                     height="450"
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
                   />
                 </div>

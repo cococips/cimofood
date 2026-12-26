@@ -20,7 +20,7 @@ export default async function CheckoutPage() {
     redirect("/masuk?next=/checkout");
   }
 
-  const [{ products }, { settings }] = await Promise.all([
+  const [{ products, supabaseOffline }, { settings }] = await Promise.all([
     getCatalogData(),
     getSiteSettings(),
   ]);
@@ -33,6 +33,7 @@ export default async function CheckoutPage() {
           products={products}
           packingFee={Number(settings?.packing_fee ?? 2000)}
           initialUser={user}
+          supabaseOffline={Boolean(supabaseOffline)}
         />
       </main>
       <SiteFooter settings={settings} />
