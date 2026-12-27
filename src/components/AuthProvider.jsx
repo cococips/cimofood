@@ -16,6 +16,11 @@ import {
 
 const AuthContext = createContext(null);
 
+function hasSessionCookieHint() {
+  if (typeof document === "undefined") return false;
+  return /(?:^|;\s*)(?:sb-|cimofood_preview_admin=)/.test(document.cookie);
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -91,6 +96,15 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Hindari panggil endpoint auth serverless untuk pengunjung tamu tanpa cookie sesi.
+      await Promise.resolve();
+      if (cancelled) return;
+      if (!hasSessionCookieHint()) {
+        setOrdersLoaded(true);
+        setLoading(false);
+        return;
+      }
+
       try {
         const res = await fetch("/api/auth/me", { cache: "no-store" });
         if (cancelled) return;

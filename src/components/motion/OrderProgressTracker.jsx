@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { getOrderFlowStepIndex } from "@/lib/constants";
 import {
   EASE,
@@ -26,7 +26,7 @@ function UnpaidQrisSvg({ reached, reduceMotion }) {
       aria-hidden="true"
       focusable="false"
     >
-      <motion.rect
+      <m.rect
         x="7"
         y="7"
         width="8"
@@ -36,7 +36,7 @@ function UnpaidQrisSvg({ reached, reduceMotion }) {
         strokeWidth="1.75"
         {...draw(0.05)}
       />
-      <motion.rect
+      <m.rect
         x="21"
         y="7"
         width="8"
@@ -46,7 +46,7 @@ function UnpaidQrisSvg({ reached, reduceMotion }) {
         strokeWidth="1.75"
         {...draw(0.12)}
       />
-      <motion.rect
+      <m.rect
         x="7"
         y="21"
         width="8"
@@ -59,7 +59,7 @@ function UnpaidQrisSvg({ reached, reduceMotion }) {
       <rect x="9.7" y="9.7" width="2.6" height="2.6" fill="currentColor" />
       <rect x="23.7" y="9.7" width="2.6" height="2.6" fill="currentColor" />
       <rect x="9.7" y="23.7" width="2.6" height="2.6" fill="currentColor" />
-      <motion.path
+      <m.path
         d="M21 21h3v3h-3zM26 21h3v2M21 27h3M26 26h3v3h-3"
         stroke="currentColor"
         strokeWidth="1.75"
@@ -89,14 +89,14 @@ function VerifyPaymentSvg({ reached, reduceMotion }) {
       aria-hidden="true"
       focusable="false"
     >
-      <motion.path
+      <m.path
         d="M18 5.5 28 9.2v8.2c0 6.2-4.1 10.7-10 13.1-5.9-2.4-10-6.9-10-13.1V9.2L18 5.5Z"
         stroke="currentColor"
         strokeWidth="1.75"
         strokeLinejoin="round"
         {...draw(0.08)}
       />
-      <motion.path
+      <m.path
         d="M13.5 18.2 16.7 21.4 23 14.8"
         stroke="currentColor"
         strokeWidth="2"
@@ -126,21 +126,21 @@ function PackingBoxSvg({ reached, reduceMotion }) {
       aria-hidden="true"
       focusable="false"
     >
-      <motion.path
+      <m.path
         d="M18 6.5 29 12.2v11.6L18 29.5 7 23.8V12.2L18 6.5Z"
         stroke="currentColor"
         strokeWidth="1.75"
         strokeLinejoin="round"
         {...draw(0.08)}
       />
-      <motion.path
+      <m.path
         d="M7 12.2 18 18l11-5.8M18 18v11.5"
         stroke="currentColor"
         strokeWidth="1.7"
         strokeLinejoin="round"
         {...draw(0.2)}
       />
-      <motion.path
+      <m.path
         d="M12.5 9.3 23.5 15.1"
         stroke="currentColor"
         strokeWidth="1.6"
@@ -169,7 +169,7 @@ function DeliveryTruckSvg({ reached, active, reduceMotion }) {
       aria-hidden="true"
       focusable="false"
     >
-      <motion.g
+      <m.g
         initial={reduceMotion || !reached ? false : { x: -4, opacity: 0.6 }}
         animate={{ x: 0, opacity: 1 }}
         transition={{ duration: 0.5, delay: 0.16, ease: EASE.out }}
@@ -202,8 +202,8 @@ function DeliveryTruckSvg({ reached, active, reduceMotion }) {
           stroke="currentColor"
           strokeWidth="1.75"
         />
-      </motion.g>
-      <motion.path
+      </m.g>
+      <m.path
         d="M3.5 15.5h2M2.5 19h3"
         stroke="currentColor"
         strokeWidth="1.6"
@@ -223,7 +223,7 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
       aria-hidden="true"
       focusable="false"
     >
-      <motion.path
+      <m.path
         d="M18 5.5 21 8l3.9-.3 1.4 3.6 3.5 1.6-.6 3.8 2.3 3.1-2.3 3.1.6 3.8-3.5 1.6-1.4 3.6-3.9-.3-3 2.5-3-2.5-3.9.3-1.4-3.6-3.5-1.6.6-3.8-2.3-3.1 2.3-3.1-.6-3.8 3.5-1.6 1.4-3.6L15 8l3-2.5Z"
         stroke="currentColor"
         strokeWidth="1.65"
@@ -233,7 +233,7 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
         transition={{ ...SPRING.pop, delay: 0.28 }}
         style={{ transformOrigin: "18px 18px" }}
       />
-      <motion.path
+      <m.path
         d="M12.8 18.4l3.5 3.5 7.2-7.6"
         stroke="currentColor"
         strokeWidth="2.2"
@@ -244,7 +244,7 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
         transition={{ duration: 0.42, delay: 0.36, ease: EASE.out }}
       />
       {active && !reduceMotion && (
-        <motion.g
+        <m.g
           initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: [0.7, 1.08, 1], opacity: [0, 1, 0.7] }}
           transition={{ duration: 0.6, delay: 0.45, ease: EASE.out }}
@@ -256,7 +256,7 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
             strokeWidth="1.5"
             strokeLinecap="round"
           />
-        </motion.g>
+        </m.g>
       )}
     </svg>
   );
@@ -271,7 +271,7 @@ function CancelledReceiptSvg({ reduceMotion }) {
       aria-hidden="true"
       focusable="false"
     >
-      <motion.circle
+      <m.circle
         cx="18"
         cy="18"
         r="12.5"
@@ -281,7 +281,7 @@ function CancelledReceiptSvg({ reduceMotion }) {
         animate={{ pathLength: 1 }}
         transition={{ duration: 0.45, ease: EASE.out }}
       />
-      <motion.path
+      <m.path
         d="M13.2 13.2l9.6 9.6M22.8 13.2l-9.6 9.6"
         stroke="currentColor"
         strokeWidth="2"
@@ -415,7 +415,7 @@ export function OrderProgressTracker({
               strokeDasharray="6 6"
               strokeLinecap="round"
             />
-            <motion.path
+            <m.path
               d="M 0 4 H 800"
               fill="none"
               stroke="var(--brand-forest)"
@@ -451,7 +451,7 @@ export function OrderProgressTracker({
                 )}
 
                 <div className="relative z-10 shrink-0">
-                  <motion.div
+                  <m.div
                     initial={reduceMotion ? false : { scale: 0.9, opacity: 0.5 }}
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{
@@ -471,10 +471,10 @@ export function OrderProgressTracker({
                       active={isCurrent}
                       reduceMotion={reduceMotion}
                     />
-                  </motion.div>
+                  </m.div>
 
                   {isPassed && (
-                    <motion.span
+                    <m.span
                       initial={reduceMotion ? false : { scale: 0.4, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{
@@ -495,7 +495,7 @@ export function OrderProgressTracker({
                       >
                         <path d="M2.5 6.3 5 8.8 9.5 3.5" />
                       </svg>
-                    </motion.span>
+                    </m.span>
                   )}
                 </div>
 

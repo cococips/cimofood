@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { toast } from "sonner";
 import { ORDER_STATUS_META } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
@@ -165,14 +165,14 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                 </span>
               )}
             </Link>
-            <motion.button
+            <m.button
               type="button"
               onClick={handleLogout}
               {...pressProps}
               className="min-h-11 inline-flex items-center rounded-full border border-control bg-canvas px-4 text-xs font-semibold text-chili-hover hover:bg-surface transition-colors sm:text-sm"
             >
               Keluar
-            </motion.button>
+            </m.button>
           </div>
         </div>
 
@@ -292,14 +292,14 @@ export function AccountView({ initialUser, initialOrders = [] }) {
               />
             </div>
 
-            <motion.button
+            <m.button
               type="submit"
               disabled={savingProfile}
               {...pressProps}
               className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
             >
               {savingProfile ? "Menyimpan..." : "Simpan Perubahan Profil"}
-            </motion.button>
+            </m.button>
           </form>
         </section>
 
@@ -381,14 +381,14 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                   className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink"
                 />
               </div>
-              <motion.button
+              <m.button
                 type="submit"
                 disabled={savingPass}
                 {...pressProps}
                 className="min-h-11 w-full rounded-full border border-control bg-canvas px-5 py-2.5 text-sm font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-60"
               >
                 {savingPass ? "Memperbarui..." : "Perbarui Kata Sandi"}
-              </motion.button>
+              </m.button>
             </form>
           </section>
 

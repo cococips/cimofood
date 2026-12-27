@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { toast } from "sonner";
 import {
   ORDER_STATUS_META,
@@ -178,8 +179,11 @@ export function SiteHeader() {
       }
     }
 
-    const initialTimer = window.setTimeout(runSync, 900);
-    const interval = window.setInterval(runSync, 25000);
+    // Akun login sudah memuat daftar pesanan lewat AuthProvider saat mount; hindari fetch ganda.
+    const initialTimer = !user
+      ? window.setTimeout(runSync, 1200)
+      : null;
+    const interval = window.setInterval(runSync, 45000);
     const onVisible = () => {
       if (document.visibilityState === "visible") runSync();
     };
@@ -187,7 +191,7 @@ export function SiteHeader() {
 
     return () => {
       cancelled = true;
-      window.clearTimeout(initialTimer);
+      if (initialTimer !== null) window.clearTimeout(initialTimer);
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -212,7 +216,7 @@ export function SiteHeader() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-subtle bg-canvas/95 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 border-b border-subtle bg-canvas md:bg-canvas/95 md:backdrop-blur-[2px]">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-3 sm:gap-4 sm:px-6">
         <Link
           href="/"
@@ -250,7 +254,7 @@ export function SiteHeader() {
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <div ref={notifWrapRef} className="relative">
-            <motion.button
+            <m.button
               type="button"
               onClick={() => setNotifOpen((prev) => !prev)}
               aria-expanded={notifOpen}
@@ -279,11 +283,11 @@ export function SiteHeader() {
                   {badgeCount > 9 ? "9+" : badgeCount}
                 </span>
               )}
-            </motion.button>
+            </m.button>
 
             <AnimatePresence>
               {notifOpen && (
-                <motion.div
+                <m.div
                   initial={
                     reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }
                   }
@@ -390,7 +394,7 @@ export function SiteHeader() {
                       </p>
                     )}
                   </div>
-                </motion.div>
+                </m.div>
               )}
             </AnimatePresence>
           </div>
@@ -405,7 +409,7 @@ export function SiteHeader() {
               />
             ) : user ? (
               <>
-                <motion.button
+                <m.button
                   type="button"
                   onClick={() => {
                     setAccountOpen((prev) => !prev);
@@ -436,11 +440,11 @@ export function SiteHeader() {
                   >
                     <path d="m6 9 6 6 6-6" />
                   </svg>
-                </motion.button>
+                </m.button>
 
                 <AnimatePresence>
                   {accountOpen && (
-                    <motion.div
+                    <m.div
                       initial={
                         reduceMotion
                           ? { opacity: 0 }
@@ -511,7 +515,7 @@ export function SiteHeader() {
                           Keluar
                         </button>
                       </div>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </>
@@ -525,14 +529,14 @@ export function SiteHeader() {
             )}
           </div>
 
-          <motion.button
+          <m.button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label={`Buka keranjang belanja, ${totalCount} item`}
             {...pressProps}
             className="min-h-11 inline-flex items-center gap-1 rounded-full border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:gap-2 sm:px-4 sm:text-sm"
           >
-            <motion.svg
+            <m.svg
               key={`cart-icon-${cartPulse}`}
               width="16"
               height="16"
@@ -553,9 +557,9 @@ export function SiteHeader() {
               <circle cx="9" cy="20" r="1.5" />
               <circle cx="18" cy="20" r="1.5" />
               <path d="M6 6L5 3H2" />
-            </motion.svg>
+            </m.svg>
             <span className="hidden sm:inline">Keranjang</span>
-            <motion.span
+            <m.span
               key={`cart-badge-${totalCount}`}
               initial={reduceMotion ? false : { scale: 0.72 }}
               animate={{ scale: 1 }}
@@ -563,10 +567,10 @@ export function SiteHeader() {
               className="inline-flex min-w-5 items-center justify-center rounded-full bg-chili px-1.5 py-0.5 text-xs font-bold text-white tabular-nums sm:min-w-6"
             >
               {totalCount}
-            </motion.span>
-          </motion.button>
+            </m.span>
+          </m.button>
 
-          <motion.button
+          <m.button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-expanded={mobileMenuOpen}
@@ -581,13 +585,13 @@ export function SiteHeader() {
               />
             )}
             <span>{mobileMenuOpen ? "Tutup" : "Menu"}</span>
-          </motion.button>
+          </m.button>
         </div>
       </div>
 
       <AnimatePresence initial={false}>
         {mobileMenuOpen && (
-          <motion.nav
+          <m.nav
             key="mobile-nav"
             id="mobile-nav-panel"
             aria-label="Navigasi mobile"
@@ -696,7 +700,7 @@ export function SiteHeader() {
                 })}
               </ul>
             </div>
-          </motion.nav>
+          </m.nav>
         )}
       </AnimatePresence>
 

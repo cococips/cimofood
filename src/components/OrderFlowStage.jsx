@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import {
-  BLUR,
   EASE,
   SPRING,
   TRANSITION,
@@ -119,7 +119,7 @@ function StageMock({ beatId, reduceMotion }) {
     return (
       <div className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          <motion.div {...reveal(0.04)}>
+          <m.div {...reveal(0.04)}>
             <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
               Rasa Pilihan
             </p>
@@ -136,7 +136,7 @@ function StageMock({ beatId, reduceMotion }) {
                   style={{ backgroundColor: sw.color }}
                 >
                   {sw.active && (
-                    <motion.span
+                    <m.span
                       initial={reduceMotion ? false : { scale: 0.7, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{ ...SPRING.pop, delay: 0.14 }}
@@ -146,9 +146,9 @@ function StageMock({ beatId, reduceMotion }) {
                 </span>
               ))}
             </div>
-          </motion.div>
+          </m.div>
 
-          <motion.div {...reveal(0.1)}>
+          <m.div {...reveal(0.1)}>
             <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
               Pengantaran
             </p>
@@ -156,19 +156,19 @@ function StageMock({ beatId, reduceMotion }) {
               <span className="rounded-full border border-subtle bg-canvas px-3 py-1.5 text-xs font-semibold text-ink">
                 COD Dekat
               </span>
-              <motion.span
+              <m.span
                 initial={reduceMotion ? false : { scale: 0.94, opacity: 0.6 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ ...SPRING.pop, delay: 0.2 }}
                 className="rounded-full border border-chili bg-chili px-3 py-1.5 text-xs font-semibold text-white"
               >
                 Luar Kota (Shopee)
-              </motion.span>
+              </m.span>
             </div>
-          </motion.div>
+          </m.div>
         </div>
 
-        <motion.div {...reveal(0.14)}>
+        <m.div {...reveal(0.14)}>
           <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
             Ukuran Kemasan
           </p>
@@ -189,9 +189,9 @@ function StageMock({ beatId, reduceMotion }) {
               );
             })}
           </div>
-        </motion.div>
+        </m.div>
 
-        <motion.div {...reveal(0.2)}>
+        <m.div {...reveal(0.2)}>
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
               Stok Real-Time
@@ -202,7 +202,7 @@ function StageMock({ beatId, reduceMotion }) {
           </div>
           <div className="mt-2 space-y-2.5 rounded-xl border border-subtle bg-canvas p-3.5">
             <div className="h-2.5 overflow-hidden rounded-full bg-[var(--track-neutral)]">
-              <motion.div
+              <m.div
                 className="h-full w-[86%] origin-left rounded-full bg-chili"
                 initial={reduceMotion ? false : { scaleX: 0 }}
                 animate={{ scaleX: 1 }}
@@ -210,7 +210,7 @@ function StageMock({ beatId, reduceMotion }) {
               />
             </div>
             <div className="h-2.5 overflow-hidden rounded-full bg-[var(--track-neutral)]">
-              <motion.div
+              <m.div
                 className="h-full w-[58%] origin-left rounded-full bg-chili"
                 initial={reduceMotion ? false : { scaleX: 0 }}
                 animate={{ scaleX: 1 }}
@@ -218,14 +218,14 @@ function StageMock({ beatId, reduceMotion }) {
               />
             </div>
           </div>
-        </motion.div>
+        </m.div>
 
-        <motion.div
+        <m.div
           {...reveal(0.26)}
           className="rounded-full bg-ink px-5 py-3 text-center text-xs font-bold text-canvas sm:text-sm"
         >
           Lanjut ke Checkout Web
-        </motion.div>
+        </m.div>
       </div>
     );
   }
@@ -233,7 +233,7 @@ function StageMock({ beatId, reduceMotion }) {
   if (beatId === 1) {
     return (
       <div className="space-y-4">
-        <motion.div
+        <m.div
           {...reveal(0.04)}
           className="flex items-center justify-between gap-3 border-b border-subtle pb-3.5"
         >
@@ -251,10 +251,10 @@ function StageMock({ beatId, reduceMotion }) {
           <span className="rounded-full border border-subtle bg-sand px-2.5 py-1 text-[11px] font-semibold text-ink">
             Status: Pending
           </span>
-        </motion.div>
+        </m.div>
 
         <div className="flex flex-col gap-3">
-          <motion.div
+          <m.div
             {...reveal(0.12)}
             className="rounded-xl border border-subtle bg-canvas p-4 space-y-2.5 text-xs sm:text-sm"
           >
@@ -267,7 +267,7 @@ function StageMock({ beatId, reduceMotion }) {
               </span>
             </div>
             <div className="h-2 w-56 max-w-full overflow-hidden rounded-full bg-[var(--track-neutral)]">
-              <motion.div
+              <m.div
                 className="h-full w-full origin-left rounded-full bg-control"
                 initial={reduceMotion ? false : { scaleX: 0 }}
                 animate={{ scaleX: 1 }}
@@ -275,29 +275,29 @@ function StageMock({ beatId, reduceMotion }) {
               />
             </div>
             <div className="h-2 w-36 max-w-full overflow-hidden rounded-full bg-[var(--track-neutral)]">
-              <motion.div
+              <m.div
                 className="h-full w-full origin-left rounded-full bg-control"
                 initial={reduceMotion ? false : { scaleX: 0 }}
                 animate={{ scaleX: 1 }}
                 transition={{ duration: 0.34, delay: 0.28, ease: [0.23, 1, 0.32, 1] }}
               />
             </div>
-          </motion.div>
+          </m.div>
 
-          <motion.div
+          <m.div
             {...reveal(0.24)}
             className="flex items-center gap-2.5 rounded-xl border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-4 py-3 text-xs font-semibold text-[var(--tint-forest-ink)] sm:text-sm"
           >
-            <motion.span
+            <m.span
               initial={reduceMotion ? false : { scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ ...SPRING.pop, delay: 0.3 }}
               className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-forest text-white"
             >
               <CheckMarkIcon className="h-3 w-3" />
-            </motion.span>
+            </m.span>
             <span>Stok berkurang otomatis, lanjut bayar QRIS atau COD.</span>
-          </motion.div>
+          </m.div>
         </div>
       </div>
     );
@@ -306,7 +306,7 @@ function StageMock({ beatId, reduceMotion }) {
   if (beatId === 2) {
     return (
       <div className="space-y-5">
-        <motion.div
+        <m.div
           {...reveal(0.04)}
           className="flex flex-col gap-4 rounded-xl border border-subtle bg-canvas p-4 sm:flex-row sm:items-center sm:p-5"
         >
@@ -320,7 +320,7 @@ function StageMock({ beatId, reduceMotion }) {
               ))}
             </div>
             {!reduceMotion && (
-              <motion.span
+              <m.span
                 aria-hidden="true"
                 initial={{ y: 6, opacity: 0 }}
                 animate={{ y: [6, 98, 52], opacity: [0, 1, 1, 0] }}
@@ -342,9 +342,9 @@ function StageMock({ beatId, reduceMotion }) {
               Pembeli area Purwokerto juga bisa memilih bayar tunai saat COD.
             </p>
           </div>
-        </motion.div>
+        </m.div>
 
-        <motion.div
+        <m.div
           {...reveal(0.14)}
           className="space-y-3 rounded-xl border border-dashed border-control bg-canvas p-4 sm:p-5"
         >
@@ -375,7 +375,7 @@ function StageMock({ beatId, reduceMotion }) {
                 bukti-qris.jpg
               </p>
               <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[var(--track-neutral)]">
-                <motion.div
+                <m.div
                   className="h-full w-full origin-left rounded-full bg-chili"
                   initial={reduceMotion ? false : { scaleX: 0 }}
                   animate={{ scaleX: 1 }}
@@ -384,23 +384,23 @@ function StageMock({ beatId, reduceMotion }) {
               </div>
             </div>
 
-            <motion.span
+            <m.span
               initial={reduceMotion ? false : { scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ ...SPRING.pop, delay: 0.62 }}
               className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-forest text-white"
             >
               <CheckMarkIcon className="h-4 w-4" />
-            </motion.span>
+            </m.span>
           </div>
 
-          <motion.p
+          <m.p
             {...reveal(0.45)}
             className="text-xs font-semibold text-forest sm:text-sm"
           >
             Pembayaran diterima, admin mulai proses pesanan
-          </motion.p>
-        </motion.div>
+          </m.p>
+        </m.div>
       </div>
     );
   }
@@ -415,7 +415,7 @@ function StageMock({ beatId, reduceMotion }) {
 
     return (
       <div className="space-y-5">
-        <motion.div
+        <m.div
           {...reveal(0.04)}
           className="inline-flex items-center gap-2 rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-3.5 py-1 text-xs font-bold text-[var(--tint-forest-ink)]"
         >
@@ -423,7 +423,7 @@ function StageMock({ beatId, reduceMotion }) {
             <CheckMarkIcon className="h-2.5 w-2.5" />
           </span>
           <span>Pembayaran terverifikasi</span>
-        </motion.div>
+        </m.div>
 
         <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
           <svg
@@ -431,7 +431,7 @@ function StageMock({ beatId, reduceMotion }) {
             className="h-40 w-40 shrink-0 sm:h-44 sm:w-44"
             aria-hidden="true"
           >
-            <motion.rect
+            <m.rect
               x="4"
               y="4"
               width="192"
@@ -445,7 +445,7 @@ function StageMock({ beatId, reduceMotion }) {
               transition={{ ...SPRING.pop, delay: 0.36 }}
               style={{ transformOrigin: "100px 100px" }}
             />
-            <motion.rect
+            <m.rect
               x="28"
               y="28"
               width="144"
@@ -459,7 +459,7 @@ function StageMock({ beatId, reduceMotion }) {
               transition={{ ...SPRING.pop, delay: 0.28 }}
               style={{ transformOrigin: "100px 100px" }}
             />
-            <motion.rect
+            <m.rect
               x="52"
               y="52"
               width="96"
@@ -473,7 +473,7 @@ function StageMock({ beatId, reduceMotion }) {
               transition={{ ...SPRING.pop, delay: 0.2 }}
               style={{ transformOrigin: "100px 100px" }}
             />
-            <motion.rect
+            <m.rect
               x="72"
               y="72"
               width="56"
@@ -485,7 +485,7 @@ function StageMock({ beatId, reduceMotion }) {
               transition={{ ...SPRING.pop, delay: 0.12 }}
               style={{ transformOrigin: "100px 100px" }}
             />
-            <motion.text
+            <m.text
               x="100"
               y="111"
               textAnchor="middle"
@@ -498,12 +498,12 @@ function StageMock({ beatId, reduceMotion }) {
               transition={{ duration: 0.25, delay: 0.14 }}
             >
               C
-            </motion.text>
+            </m.text>
           </svg>
 
           <ul className="flex-1 space-y-3 text-xs font-semibold text-ink sm:text-sm">
             {layers.map(([no, text, delay]) => (
-              <motion.li
+              <m.li
                 key={no}
                 {...reveal(delay)}
                 className="flex items-center gap-3"
@@ -512,24 +512,24 @@ function StageMock({ beatId, reduceMotion }) {
                   {no}
                 </span>
                 <span>{text}</span>
-              </motion.li>
+              </m.li>
             ))}
           </ul>
         </div>
 
-        <motion.span
+        <m.span
           {...reveal(0.44)}
           className="inline-flex rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-3.5 py-1 text-xs font-bold text-[var(--tint-forest-ink)]"
         >
           Siap kirim sesuai SOP 4 lapis
-        </motion.span>
+        </m.span>
       </div>
     );
   }
 
   return (
     <div className="space-y-5">
-      <motion.div {...reveal(0.04)} className="grid gap-3 sm:grid-cols-2">
+      <m.div {...reveal(0.04)} className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-xl border border-subtle bg-canvas p-3.5">
           <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
             Area Dekat
@@ -553,9 +553,9 @@ function StageMock({ beatId, reduceMotion }) {
             Ekspedisi Shopee dengan nomor resi aktif
           </p>
         </div>
-      </motion.div>
+      </m.div>
 
-      <motion.div
+      <m.div
         {...reveal(0.12)}
         className="space-y-2.5 rounded-xl border border-subtle bg-canvas p-4"
       >
@@ -568,7 +568,7 @@ function StageMock({ beatId, reduceMotion }) {
           </span>
         </div>
         <div className="rounded-lg border border-subtle bg-surface px-4 py-3 font-mono text-sm font-bold tracking-[0.22em] text-ink">
-          <motion.span
+          <m.span
             className="inline-block"
             initial={
               reduceMotion
@@ -579,13 +579,13 @@ function StageMock({ beatId, reduceMotion }) {
             transition={{ duration: 0.48, delay: 0.2, ease: [0.23, 1, 0.32, 1] }}
           >
             ••••••••••••
-          </motion.span>
+          </m.span>
         </div>
-      </motion.div>
+      </m.div>
 
-      <motion.div {...reveal(0.2)} className="pt-1">
+      <m.div {...reveal(0.2)} className="pt-1">
         <div className="overflow-hidden pb-1.5">
-          <motion.div
+          <m.div
             className="flex justify-end"
             initial={reduceMotion ? false : { x: "-84%" }}
             animate={{ x: "0%" }}
@@ -622,11 +622,11 @@ function StageMock({ beatId, reduceMotion }) {
                 strokeWidth="2"
               />
             </svg>
-          </motion.div>
+          </m.div>
         </div>
 
         <div className="h-2.5 overflow-hidden rounded-full bg-[var(--track-neutral)]">
-          <motion.div
+          <m.div
             className="h-full w-full origin-left rounded-full bg-chili"
             initial={reduceMotion ? false : { scaleX: 0.14 }}
             animate={{ scaleX: 1 }}
@@ -641,7 +641,7 @@ function StageMock({ beatId, reduceMotion }) {
             { label: "Tiba renyah", delay: 0.86 },
           ].map((node) => (
             <span key={node.label} className="inline-flex items-center gap-1.5">
-              <motion.span
+              <m.span
                 initial={reduceMotion ? false : { scale: 0.6, opacity: 0.35 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ ...SPRING.pop, delay: node.delay }}
@@ -652,13 +652,12 @@ function StageMock({ beatId, reduceMotion }) {
             </span>
           ))}
         </div>
-      </motion.div>
+      </m.div>
     </div>
   );
 }
 
 export function OrderFlowStage() {
-  const sectionRef = useRef(null);
   const tabRefs = useRef([]);
   const lastBeatRef = useRef(0);
   const reduceMotion = useSafeReducedMotion();
@@ -700,12 +699,11 @@ export function OrderFlowStage() {
 
   return (
     <section
-      ref={sectionRef}
       id="alur-pemesanan"
       aria-labelledby="alur-heading"
       className="relative overflow-hidden bg-[var(--bg-forest-band)] py-12 text-[var(--ink-on-forest)] sm:py-14 lg:py-16"
     >
-      <SectionBackdrop targetRef={sectionRef} variant="order" />
+      <SectionBackdrop variant="order" />
       <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6">
         <div className="mb-8 max-w-2xl lg:mb-10">
           <h2
@@ -733,7 +731,7 @@ export function OrderFlowStage() {
                 <div key={beat.id} className="relative overflow-hidden">
                   <AnimatePresence initial={false}>
                     {active && (
-                      <motion.span
+                      <m.span
                         key={`rail-${beat.id}`}
                         initial={
                           reduceMotion
@@ -790,7 +788,7 @@ export function OrderFlowStage() {
 
                   <AnimatePresence initial={false}>
                     {active && (
-                      <motion.div
+                      <m.div
                         key={`desc-${beat.id}`}
                         initial={
                           reduceMotion
@@ -818,7 +816,7 @@ export function OrderFlowStage() {
                             {beat.note}
                           </p>
                         </div>
-                      </motion.div>
+                      </m.div>
                     )}
                   </AnimatePresence>
                 </div>
@@ -838,26 +836,25 @@ export function OrderFlowStage() {
                 initial={false}
                 custom={direction}
               >
-                <motion.div
+                <m.div
                   key={currentBeat.id}
                   custom={direction}
                   initial={
                     reduceMotion
                       ? { opacity: 0 }
-                      : { opacity: 0, x: direction * 20, filter: BLUR.panel }
+                      : { opacity: 0, x: direction * 18 }
                   }
                   animate={
                     reduceMotion
                       ? { opacity: 1 }
-                      : { opacity: 1, x: 0, filter: "blur(0px)" }
+                      : { opacity: 1, x: 0 }
                   }
                   exit={
                     reduceMotion
                       ? { opacity: 0, transition: TRANSITION.panelOut }
                       : {
                           opacity: 0,
-                          x: direction * -18,
-                          filter: BLUR.panel,
+                          x: direction * -16,
                           transition: TRANSITION.panelOut,
                         }
                   }
@@ -867,7 +864,7 @@ export function OrderFlowStage() {
                     beatId={currentBeat.id}
                     reduceMotion={reduceMotion}
                   />
-                </motion.div>
+                </m.div>
               </AnimatePresence>
             </div>
           </div>

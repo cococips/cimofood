@@ -27,6 +27,19 @@ export async function createSupabaseServerClient() {
   );
 }
 
+export function createSupabasePublicClient() {
+  return createClient(
+    normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+    {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    }
+  );
+}
+
 export function createSupabaseAdminClient() {
   return createClient(
     normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL),

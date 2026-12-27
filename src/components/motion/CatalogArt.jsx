@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { EASE, useSafeReducedMotion } from "@/lib/motion-tokens";
 
 function drawOnce(reduceMotion, delay = 0) {
@@ -13,8 +13,6 @@ function drawOnce(reduceMotion, delay = 0) {
 }
 
 export function CatalogCornerMotif() {
-  const reduceMotion = useSafeReducedMotion();
-
   return (
     <div
       aria-hidden="true"
@@ -26,35 +24,31 @@ export function CatalogCornerMotif() {
         className="h-auto w-full"
         focusable="false"
       >
-        <motion.path
+        <path
           d="M72 138 C60 84, 114 40, 176 44 C238 48, 282 90, 274 150 C266 210, 214 252, 148 244 C96 238, 82 184, 72 138 Z"
           stroke="var(--motif-stroke-canvas)"
           strokeWidth="1.45"
           strokeLinecap="round"
           strokeLinejoin="round"
-          {...drawOnce(reduceMotion, 0)}
         />
-        <motion.path
+        <path
           d="M98 140 C92 100, 132 68, 178 72 C222 76, 250 106, 244 148 C238 190, 200 220, 154 214 C118 210, 104 174, 98 140 Z"
           stroke="var(--motif-stroke-canvas)"
           strokeWidth="1.1"
           strokeDasharray="6 6"
           strokeLinecap="round"
-          {...drawOnce(reduceMotion, 0.14)}
         />
-        <motion.path
+        <path
           d="M214 206 C240 198, 276 206, 290 232 C302 252, 286 278, 254 276 C224 274, 202 246, 214 206 Z"
           stroke="var(--motif-stroke-canvas)"
           strokeWidth="1.25"
           strokeLinecap="round"
-          {...drawOnce(reduceMotion, 0.22)}
         />
-        <motion.path
+        <path
           d="M128 128 C146 112, 174 110, 194 122 M136 168 C156 180, 186 178, 206 162"
           stroke="var(--motif-stroke-canvas)"
           strokeWidth="1.1"
           strokeLinecap="round"
-          {...drawOnce(reduceMotion, 0.28)}
         />
         <circle
           cx="156"
@@ -93,21 +87,21 @@ export function EmptyCatalogIllustration() {
       aria-hidden="true"
       focusable="false"
     >
-      <motion.path
+      <m.path
         d="M26 24 H76 L80 80 C80 84 77 87 73 87 H29 C25 87 22 84 22 80 L26 24 Z"
         stroke="var(--border-control)"
         strokeWidth="1.6"
         strokeLinejoin="round"
         {...drawOnce(reduceMotion, 0)}
       />
-      <motion.path
+      <m.path
         d="M24 24 L27 14 H75 L78 24"
         stroke="var(--border-control)"
         strokeWidth="1.6"
         strokeLinejoin="round"
         {...drawOnce(reduceMotion, 0.1)}
       />
-      <motion.path
+      <m.path
         d="M34 33 H68"
         stroke="var(--border-control)"
         strokeWidth="1.3"
@@ -115,7 +109,7 @@ export function EmptyCatalogIllustration() {
         strokeLinecap="round"
         {...drawOnce(reduceMotion, 0.18)}
       />
-      <motion.circle
+      <m.circle
         cx="78"
         cy="60"
         r="16"
@@ -124,14 +118,14 @@ export function EmptyCatalogIllustration() {
         strokeWidth="1.8"
         {...drawOnce(reduceMotion, 0.22)}
       />
-      <motion.path
+      <m.path
         d="M90 72 L102 84"
         stroke="var(--sop-green)"
         strokeWidth="2.2"
         strokeLinecap="round"
         {...drawOnce(reduceMotion, 0.34)}
       />
-      <motion.path
+      <m.path
         d="M73 60 H83"
         stroke="var(--accent-chili-text)"
         strokeWidth="1.8"

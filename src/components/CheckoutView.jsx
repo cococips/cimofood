@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { toast } from "sonner";
 import {
@@ -432,7 +432,7 @@ export function CheckoutView({
 
     return (
       <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
-        <motion.div
+        <m.div
           initial={reduceMotion ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={TRANSITION.reveal}
@@ -456,14 +456,14 @@ export function CheckoutView({
                 bukti packing 4 lapis, atau mengecek resi di halaman Cek Pesanan.
               </p>
             </div>
-            <motion.button
+            <m.button
               type="button"
               onClick={() => handleCopyCode(order.order_code)}
               {...pressProps}
               className="min-h-11 shrink-0 rounded-md border border-control bg-canvas px-4 text-xs font-semibold text-ink hover:bg-sand transition-colors"
             >
               {copiedCode ? "Kode Tersalin" : "Salin Kode"}
-            </motion.button>
+            </m.button>
           </div>
 
           <OrderProgressTracker
@@ -708,7 +708,7 @@ export function CheckoutView({
                       onChange={(e) => setProofFile(e.target.files?.[0] || null)}
                       className="block w-full rounded-md border border-control bg-surface p-2 text-xs text-ink"
                     />
-                    <motion.button
+                    <m.button
                       type="submit"
                       disabled={!proofFile || uploadingProof}
                       {...getPressProps(
@@ -722,7 +722,7 @@ export function CheckoutView({
                         : order.payment_proof_signed_url
                         ? "Perbarui Bukti Pembayaran"
                         : "Kirim Bukti Pembayaran"}
-                    </motion.button>
+                    </m.button>
                   </form>
                 </div>
               </div>
@@ -791,7 +791,7 @@ export function CheckoutView({
               </div>
             )}
           </div>
-        </motion.div>
+        </m.div>
       </div>
     );
   }
@@ -1286,7 +1286,7 @@ export function CheckoutView({
                       </button>
                     ) : (
                       <div className="flex items-center gap-1.5">
-                        <motion.button
+                        <m.button
                           type="button"
                           onClick={() =>
                             updateQuantity(
@@ -1300,11 +1300,11 @@ export function CheckoutView({
                           className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors"
                         >
                           -
-                        </motion.button>
+                        </m.button>
                         <span className="min-w-7 text-center text-sm font-semibold text-ink tabular-nums">
                           {item.quantity}
                         </span>
-                        <motion.button
+                        <m.button
                           type="button"
                           disabled={atMaxStock}
                           onClick={() =>
@@ -1319,7 +1319,7 @@ export function CheckoutView({
                           className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-40"
                         >
                           +
-                        </motion.button>
+                        </m.button>
                       </div>
                     )}
                   </li>
@@ -1395,7 +1395,7 @@ export function CheckoutView({
             </p>
           </div>
 
-          <motion.button
+          <m.button
             type="submit"
             disabled={submitting || supabaseOffline || stockIssues.length > 0}
             {...getPressProps(
@@ -1411,7 +1411,7 @@ export function CheckoutView({
               : effectivePaymentMethod === "cod_tunai"
               ? "Buat Pesanan COD Sekarang"
               : "Buat Pesanan & Bayar QRIS"}
-          </motion.button>
+          </m.button>
         </aside>
       </form>
     </div>

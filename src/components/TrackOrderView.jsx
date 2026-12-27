@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { toast } from "sonner";
 import {
@@ -700,7 +700,7 @@ export function TrackOrderView({
                       </button>
 
                       {!activeUser && (
-                        <motion.button
+                        <m.button
                           type="button"
                           onClick={() => {
                             removeRecentOrder(item.orderCode);
@@ -713,7 +713,7 @@ export function TrackOrderView({
                           className="min-h-11 shrink-0 rounded-md px-2 text-xs font-medium text-muted hover:text-chili-hover transition-colors"
                         >
                           Hapus
-                        </motion.button>
+                        </m.button>
                       )}
                     </div>
                   );
@@ -769,14 +769,14 @@ export function TrackOrderView({
               </div>
 
               <div className="sm:col-span-3">
-                <motion.button
+                <m.button
                   type="submit"
                   disabled={loading}
                   {...getPressProps(reduceMotion, loading)}
                   className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
                 >
                   {loading ? "Mencari..." : "Cek Pesanan"}
-                </motion.button>
+                </m.button>
               </div>
             </form>
           </details>
@@ -827,14 +827,14 @@ export function TrackOrderView({
             </div>
 
             <div className="sm:col-span-3">
-              <motion.button
+              <m.button
                 type="submit"
                 disabled={loading}
                 {...getPressProps(reduceMotion, loading)}
                 className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
               >
                 {loading ? "Mencari..." : "Cek Pesanan"}
-              </motion.button>
+              </m.button>
             </div>
           </form>
         )}
@@ -897,7 +897,7 @@ export function TrackOrderView({
         )}
 
         {order && statusMeta && (
-          <motion.div
+          <m.div
             key={order.order_code}
             initial={reduceMotion ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -914,7 +914,7 @@ export function TrackOrderView({
                     <h2 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink tabular-nums sm:text-3xl">
                       {order.order_code}
                     </h2>
-                    <motion.button
+                    <m.button
                       type="button"
                       onClick={() =>
                         handleCopyValue(
@@ -929,7 +929,7 @@ export function TrackOrderView({
                       <span>
                         {copiedField === "code" ? "Tersalin" : "Salin Kode"}
                       </span>
-                    </motion.button>
+                    </m.button>
                   </div>
                   <p className="mt-1.5 text-sm text-muted">
                     Penerima:{" "}
@@ -1191,7 +1191,7 @@ export function TrackOrderView({
                     </p>
                   )}
 
-                  <motion.button
+                  <m.button
                     type="button"
                     onClick={handleConfirmReceipt}
                     disabled={confirmingReceipt}
@@ -1201,7 +1201,7 @@ export function TrackOrderView({
                     {confirmingReceipt
                       ? "Menyimpan Konfirmasi..."
                       : "Pesanan Sudah Diterima (Selesai)"}
-                  </motion.button>
+                  </m.button>
                 </div>
               )}
 
@@ -1225,7 +1225,7 @@ export function TrackOrderView({
                       {order.tracking_number}
                     </p>
                   </div>
-                  <motion.button
+                  <m.button
                     type="button"
                     onClick={() =>
                       handleCopyValue(
@@ -1238,7 +1238,7 @@ export function TrackOrderView({
                     className="min-h-10 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas transition-colors"
                   >
                     {copiedField === "resi" ? "Tersalin" : "Salin Resi"}
-                  </motion.button>
+                  </m.button>
                 </div>
               )}
 
@@ -1482,7 +1482,7 @@ export function TrackOrderView({
                     />
                   </div>
 
-                  <motion.button
+                  <m.button
                     type="submit"
                     disabled={uploading || !proofFile}
                     {...getPressProps(reduceMotion, uploading || !proofFile)}
@@ -1493,7 +1493,7 @@ export function TrackOrderView({
                       : order.has_payment_proof || order.payment_proof_signed_url
                       ? "Ganti Bukti Pembayaran"
                       : "Kirim Bukti Pembayaran"}
-                  </motion.button>
+                  </m.button>
                 </form>
               </section>
             )}
@@ -1522,7 +1522,7 @@ export function TrackOrderView({
                 />
               </section>
             )}
-          </motion.div>
+          </m.div>
         )}
       </div>
     </div>

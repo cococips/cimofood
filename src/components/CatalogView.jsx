@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, LazyMotion, domMax } from "motion/react";
+import * as m from "motion/react-m";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { LOW_STOCK_THRESHOLD } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
@@ -237,6 +238,7 @@ export function CatalogView({
   ];
 
   return (
+    <LazyMotion features={domMax}>
     <div className="relative overflow-x-clip">
       <CatalogCornerMotif />
 
@@ -279,7 +281,7 @@ export function CatalogView({
 
           <AnimatePresence initial={false}>
             {totalCount > 0 && (
-              <motion.button
+              <m.button
                 key="header-cart-trigger"
                 type="button"
                 onClick={() => setDrawerOpen(true)}
@@ -300,7 +302,7 @@ export function CatalogView({
                 <span className="tabular-nums">
                   <SlidingRupiah amount={subtotal} />
                 </span>
-              </motion.button>
+              </m.button>
             )}
           </AnimatePresence>
         </header>
@@ -318,7 +320,7 @@ export function CatalogView({
               {categoryTabs.map((tab) => {
                 const active = category === tab.id;
                 return (
-                  <motion.button
+                  <m.button
                     key={tab.id}
                     type="button"
                     role="tab"
@@ -330,7 +332,7 @@ export function CatalogView({
                     }`}
                   >
                     {active && (
-                      <motion.span
+                      <m.span
                         layoutId="catalog-active-tab"
                         transition={SPRING.selection}
                         className="absolute inset-0 rounded-lg bg-ink"
@@ -347,7 +349,7 @@ export function CatalogView({
                         {tab.count}
                       </span>
                     </span>
-                  </motion.button>
+                  </m.button>
                 );
               })}
             </div>
@@ -385,7 +387,7 @@ export function CatalogView({
               />
               <AnimatePresence initial={false}>
                 {query.length > 0 && (
-                  <motion.button
+                  <m.button
                     key="clear-search"
                     type="button"
                     onClick={() => setQuery("")}
@@ -415,7 +417,7 @@ export function CatalogView({
                     >
                       <path d="M4 4l8 8M12 4l-8 8" />
                     </svg>
-                  </motion.button>
+                  </m.button>
                 )}
               </AnimatePresence>
             </div>
@@ -454,14 +456,14 @@ export function CatalogView({
               Coba kata kunci lain seperti pedas, balado, original, barbecue,
               atau kembali ke semua produk yang tersedia.
             </p>
-            <motion.button
+            <m.button
               type="button"
               onClick={resetFilters}
               {...pressProps}
               className="mt-6 min-h-11 rounded-full bg-ink px-6 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
             >
               Tampilkan Semua Produk
-            </motion.button>
+            </m.button>
           </div>
         ) : (
           <div
@@ -595,7 +597,7 @@ export function CatalogView({
                               const isSelected = v.id === selectedVar?.id;
                               const isUnavailable = getVariantStock(v) <= 0;
                               return (
-                                <motion.button
+                                <m.button
                                   key={v.id}
                                   type="button"
                                   aria-pressed={isSelected}
@@ -615,7 +617,7 @@ export function CatalogView({
                                   }`}
                                 >
                                   {isSelected && (
-                                    <motion.span
+                                    <m.span
                                       layoutId={`size-pill-${product.id}-${filtered.length}`}
                                       transition={SPRING.selection}
                                       className="absolute inset-0 rounded-[5px] bg-ink"
@@ -629,7 +631,7 @@ export function CatalogView({
                                   >
                                     {v.size_label}
                                   </span>
-                                </motion.button>
+                                </m.button>
                               );
                             })}
                           </div>
@@ -653,7 +655,7 @@ export function CatalogView({
                         </div>
 
                         <div className="flex flex-wrap gap-2">
-                          <motion.button
+                          <m.button
                             type="button"
                             disabled={!isSelectedAvailable}
                             onClick={() => handleBuyNow(product, selectedVar)}
@@ -664,8 +666,8 @@ export function CatalogView({
                             className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:bg-sand disabled:text-muted"
                           >
                             {isSelectedAvailable ? "Beli Produk" : "Stok Habis"}
-                          </motion.button>
-                          <motion.button
+                          </m.button>
+                          <m.button
                             type="button"
                             disabled={!isSelectedAvailable}
                             onClick={() =>
@@ -683,7 +685,7 @@ export function CatalogView({
                           >
                             <AnimatePresence mode="wait" initial={false}>
                               {isJustAdded ? (
-                                <motion.span
+                                <m.span
                                   key="added"
                                   initial={
                                     reduceMotion
@@ -712,9 +714,9 @@ export function CatalogView({
                                     <path d="M3.5 8.5l3 3 6-7" />
                                   </svg>
                                   <span>Ditambahkan</span>
-                                </motion.span>
+                                </m.span>
                               ) : (
-                                <motion.span
+                                <m.span
                                   key="add"
                                   initial={
                                     reduceMotion
@@ -730,10 +732,10 @@ export function CatalogView({
                                   transition={TRANSITION.swap}
                                 >
                                   + Keranjang
-                                </motion.span>
+                                </m.span>
                               )}
                             </AnimatePresence>
-                          </motion.button>
+                          </m.button>
                         </div>
 
                         {selectedVar.stock_note && (
@@ -777,14 +779,14 @@ export function CatalogView({
                 </p>
               </div>
               <div className="flex flex-wrap gap-2.5 shrink-0">
-                <motion.button
+                <m.button
                   type="button"
                   onClick={() => setDrawerOpen(true)}
                   {...pressProps}
                   className="min-h-11 inline-flex items-center justify-center rounded-full border border-control bg-surface px-5 text-sm font-semibold text-ink hover:bg-canvas transition-colors"
                 >
                   Lihat Keranjang
-                </motion.button>
+                </m.button>
                 <Link
                   href="/checkout"
                   className="min-h-11 inline-flex items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
@@ -817,5 +819,6 @@ export function CatalogView({
         </section>
       </div>
     </div>
+    </LazyMotion>
   );
 }

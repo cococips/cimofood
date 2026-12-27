@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import {
   COURIERS,
@@ -15,6 +16,7 @@ import { INITIAL_PRODUCTS } from "./seed-data";
 import { generateOrderCode, normalizeWhatsapp } from "./pricing";
 import {
   createSupabaseAdminClient,
+  createSupabasePublicClient,
   createSupabaseServerClient,
 } from "./supabase/server";
 import {
@@ -41,6 +43,15 @@ import {
 } from "./midtrans";
 
 export { isSupabaseConfigured };
+
+function revalidateStorefrontCache() {
+  try {
+    revalidatePath("/");
+    revalidatePath("/katalog");
+  } catch {
+    // Diabaikan bila dipanggil di luar siklus request mutasi Next.js
+  }
+}
 
 async function enrichOrderWithMedia(admin, row) {
   if (!row) return null;
@@ -278,6 +289,9 @@ async function expireOverdueSupabaseOrders(admin, scope = null) {
     expiredCount += 1;
   }
 
+  if (expiredCount > 0) {
+    revalidateStorefrontCache();
+  }
   return expiredCount;
 }
 
@@ -521,28 +535,25 @@ export async function getCatalogData() {
   }
 
   try {
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabasePublicClient();
     const { data: products, error: prodError } = await supabase
       .from("products")
-      .select("*")
+      .select(`*, product_variants(${PUBLIC_VARIANT_COLUMNS})`)
       .eq("is_active", true)
       .order("sort_order", { ascending: true });
 
     if (prodError) throw new Error(prodError.message);
 
-    const { data: variants, error: varError } = await supabase
-      .from("product_variants")
-      .select(PUBLIC_VARIANT_COLUMNS)
-      .order("weight_grams", { ascending: true });
-
-    if (varError) throw new Error(varError.message);
-
-    const enriched = (products || []).map((p) =>
-      toPublicProduct({
-        ...p,
-        variants: (variants || []).filter((v) => v.product_id === p.id),
-      })
-    );
+    const enriched = (products || []).map((row) => {
+      const { product_variants, ...productFields } = row;
+      const sortedVariants = [...(product_variants || [])].sort(
+        (a, b) => Number(a.weight_grams ?? 0) - Number(b.weight_grams ?? 0)
+      );
+      return toPublicProduct({
+        ...productFields,
+        variants: sortedVariants,
+      });
+    });
 
     return { products: enriched, isPreviewMode: false, supabaseOffline: false };
   } catch (err) {
@@ -578,18 +589,18 @@ export async function getAdminCatalogData() {
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: products, error: prodError } = await admin
-    .from("products")
-    .select("*")
-    .order("sort_order", { ascending: true });
+  const [
+    { data: products, error: prodError },
+    { data: variants, error: varError },
+  ] = await Promise.all([
+    admin.from("products").select("*").order("sort_order", { ascending: true }),
+    admin
+      .from("product_variants")
+      .select("*")
+      .order("weight_grams", { ascending: true }),
+  ]);
 
   if (prodError) throw new Error(prodError.message);
-
-  const { data: variants, error: varError } = await admin
-    .from("product_variants")
-    .select("*")
-    .order("weight_grams", { ascending: true });
-
   if (varError) throw new Error(varError.message);
 
   const enriched = (products || []).map((p) => ({
@@ -623,7 +634,7 @@ export async function getSiteSettings() {
   }
 
   try {
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabasePublicClient();
     const { data, error } = await supabase
       .from("site_settings")
       .select("*")
@@ -814,6 +825,7 @@ export async function createOrder(input, options = {}) {
     };
     db.orders.unshift(newOrder);
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return { order: toBuyerOrder(newOrder), settings };
   }
 
@@ -1050,6 +1062,7 @@ export async function createOrder(input, options = {}) {
     }
   }
 
+  revalidateStorefrontCache();
   const enriched = await enrichOrderWithMedia(admin, orderRow);
   return { order: toBuyerOrder(enriched), settings };
 }
@@ -1265,6 +1278,7 @@ export async function attachPaymentProof({
     "payment-proofs",
     existing.payment_proof_url
   );
+  revalidateStorefrontCache();
   return { order: toBuyerOrder(await enrichOrderWithMedia(admin, updated)) };
 }
 
@@ -1339,6 +1353,7 @@ export async function cancelOrderByBuyer({
       updated_at: nowIso,
     };
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return {
       order: toBuyerOrder(await enrichOrderWithMedia(null, db.orders[idx])),
     };
@@ -1412,6 +1427,7 @@ export async function cancelOrderByBuyer({
     // Abaikan jika varian produk sudah dihapus admin
   }
 
+  revalidateStorefrontCache();
   return { order: toBuyerOrder(await enrichOrderWithMedia(admin, updated)) };
 }
 
@@ -1498,6 +1514,7 @@ export async function confirmOrderReceipt({
     .single();
 
   if (updateErr) throw new Error(updateErr.message);
+  revalidateStorefrontCache();
   return { order: toBuyerOrder(await enrichOrderWithMedia(admin, updated)) };
 }
 
@@ -2159,6 +2176,9 @@ export async function updateAdminOrder(orderId, payload) {
       updated_at: nowIso,
     };
     await writeLocalDb(db);
+    if (prevCanceled !== willCancel) {
+      revalidateStorefrontCache();
+    }
     return enrichOrderWithMedia(null, db.orders[idx]);
   }
 
@@ -2266,6 +2286,9 @@ export async function updateAdminOrder(orderId, payload) {
   if (updateErr) {
     if (rollbackStock) await rollbackStock();
     throw new Error(updateErr.message);
+  }
+  if (prevCanceled !== willCancel) {
+    revalidateStorefrontCache();
   }
   return enrichOrderWithMedia(admin, updated);
 }
@@ -2431,6 +2454,7 @@ export async function createProduct(payload) {
 
     db.products.push(newProduct);
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return newProduct;
   }
 
@@ -2511,6 +2535,7 @@ export async function createProduct(payload) {
     throw new Error(varErr.message);
   }
 
+  revalidateStorefrontCache();
   return {
     ...productRow,
     variants: sortProductVariants(createdVariants || []),
@@ -2528,6 +2553,7 @@ export async function deleteProduct(productId) {
     if (idx === -1) throw new Error("Produk tidak ditemukan.");
     const [removed] = db.products.splice(idx, 1);
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return { deletedProductId: removed.id, name: removed.name };
   }
 
@@ -2549,6 +2575,7 @@ export async function deleteProduct(productId) {
   if (delErr) throw new Error(delErr.message);
 
   await removeStorageObjectQuietly(admin, "product-images", existing.image_url);
+  revalidateStorefrontCache();
   return { deletedProductId: existing.id, name: existing.name };
 }
 
@@ -2570,6 +2597,7 @@ export async function createVariant(productId, payload) {
     });
     prod.variants = sortProductVariants([...(prod.variants || []), newVariant]);
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return newVariant;
   }
 
@@ -2593,6 +2621,7 @@ export async function createVariant(productId, payload) {
     .single();
 
   if (error) throw new Error(error.message);
+  revalidateStorefrontCache();
   return normalizeVariant(data);
 }
 
@@ -2613,6 +2642,7 @@ export async function deleteVariant(variantId) {
         }
         const [removed] = prod.variants.splice(idx, 1);
         await writeLocalDb(db);
+        revalidateStorefrontCache();
         return {
           deletedVariantId: removed.id,
           productId: prod.id,
@@ -2651,6 +2681,7 @@ export async function deleteVariant(variantId) {
     .eq("id", variantId);
 
   if (delErr) throw new Error(delErr.message);
+  revalidateStorefrontCache();
   return {
     deletedVariantId: existing.id,
     productId: existing.product_id,
@@ -2725,6 +2756,7 @@ export async function updateVariant(variantId, payload) {
         const updatedVariant = normalizeVariant(prod.variants[idx]);
         prod.variants = sortProductVariants(prod.variants);
         await writeLocalDb(db);
+        revalidateStorefrontCache();
         return updatedVariant;
       }
     }
@@ -2776,6 +2808,7 @@ export async function updateVariant(variantId, payload) {
     .single();
 
   if (error) throw new Error(error.message);
+  revalidateStorefrontCache();
   return normalizeVariant(data);
 }
 
@@ -2833,6 +2866,7 @@ export async function updateProduct(productId, payload) {
       variants: sortProductVariants(cur.variants || []),
     };
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return db.products[idx];
   }
 
@@ -2907,6 +2941,7 @@ export async function updateProduct(productId, payload) {
     await removeStorageObjectQuietly(admin, "product-images", existing.image_url);
   }
 
+  revalidateStorefrontCache();
   const { product_variants, ...rest } = data;
   return { ...rest, variants: sortProductVariants(product_variants || []) };
 }
@@ -3004,6 +3039,7 @@ export async function updateSiteSettings(payload) {
           : db.settings.halal_number,
     };
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return withDefaultSettings(db.settings);
   }
 
@@ -3028,6 +3064,7 @@ export async function updateSiteSettings(payload) {
     .single();
 
   if (error) throw new Error(error.message);
+  revalidateStorefrontCache();
   return withDefaultSettings(data);
 }
 
@@ -3048,6 +3085,7 @@ export async function uploadStoreQrisImage({ fileBuffer, mimeType }) {
       updated_at: new Date().toISOString(),
     };
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return { settings: db.settings };
   }
 
@@ -3083,6 +3121,7 @@ export async function uploadStoreQrisImage({ fileBuffer, mimeType }) {
     "product-images",
     prev?.qris_image_url
   );
+  revalidateStorefrontCache();
   return { settings: data };
 }
 
@@ -3098,6 +3137,7 @@ export async function clearStoreQrisImage() {
       updated_at: new Date().toISOString(),
     };
     await writeLocalDb(db);
+    revalidateStorefrontCache();
     return { settings: withDefaultSettings(db.settings) };
   }
 
@@ -3124,6 +3164,7 @@ export async function clearStoreQrisImage() {
     "product-images",
     prev?.qris_image_url
   );
+  revalidateStorefrontCache();
   return { settings: withDefaultSettings(data) };
 }
 

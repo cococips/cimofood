@@ -61,14 +61,6 @@ export function ThemeToggle() {
 
     root.style.setProperty("--theme-x", `${x}px`);
     root.style.setProperty("--theme-y", `${y}px`);
-    root.classList.add("theme-transitioning");
-
-    if (timerRef.current) {
-      window.clearTimeout(timerRef.current);
-    }
-    timerRef.current = window.setTimeout(() => {
-      root.classList.remove("theme-transitioning");
-    }, 600);
 
     function applyTheme() {
       root.dataset.theme = nextTheme;
@@ -87,6 +79,15 @@ export function ThemeToggle() {
     if (typeof document.startViewTransition === "function" && !reduceMotion) {
       document.startViewTransition(() => applyTheme());
     } else {
+      if (!reduceMotion) {
+        root.classList.add("theme-transitioning");
+        if (timerRef.current) {
+          window.clearTimeout(timerRef.current);
+        }
+        timerRef.current = window.setTimeout(() => {
+          root.classList.remove("theme-transitioning");
+        }, 500);
+      }
       applyTheme();
     }
   }

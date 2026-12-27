@@ -55,6 +55,12 @@ export async function proxy(request) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/checkout/:path*",
+    "/cek-pesanan/:path*",
+    "/akun/:path*",
+    "/masuk/:path*",
+    "/daftar/:path*",
+    "/admin/:path*",
+    "/reseller/:path*",
   ],
 };

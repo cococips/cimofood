@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { toast } from "sonner";
 import { sanitizeNextPath } from "@/lib/auth-redirect";
 import { getPressProps, useSafeReducedMotion } from "@/lib/motion-tokens";
@@ -340,7 +340,7 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
               </div>
             )}
 
-            <motion.button
+            <m.button
               type="submit"
               disabled={loading}
               {...pressProps}
@@ -357,7 +357,7 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
                 : isCheckoutRedirect
                 ? "Masuk & Lanjut ke Checkout"
                 : "Masuk ke Akun"}
-            </motion.button>
+            </m.button>
           </form>
 
           <p className="mt-5 text-center text-xs text-muted">

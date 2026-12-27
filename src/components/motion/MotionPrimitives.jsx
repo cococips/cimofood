@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  motion,
   useAnimationFrame,
   useInView,
   useMotionValue,
 } from "motion/react";
+import * as m from "motion/react-m";
 import {
   SPRING,
   TRANSITION,
@@ -23,7 +23,7 @@ function DigitColumn({ digit, reduceMotion }) {
 
   return (
     <span className="relative inline-block h-[1.15em] overflow-hidden align-bottom leading-[1.15]">
-      <motion.span
+      <m.span
         className="block leading-[1.15]"
         initial={false}
         animate={{ y: `${-digit * 10}%` }}
@@ -37,7 +37,7 @@ function DigitColumn({ digit, reduceMotion }) {
             {n}
           </span>
         ))}
-      </motion.span>
+      </m.span>
     </span>
   );
 }
@@ -89,7 +89,7 @@ export function ScrollProgressBar({ progress, className = "" }) {
       className={`h-1 w-full overflow-hidden rounded-full bg-subtle ${className}`}
       aria-hidden="true"
     >
-      <motion.div
+      <m.div
         className="h-full w-full origin-left bg-chili"
         style={{ scaleX: progress }}
       />
@@ -192,7 +192,7 @@ export function FactTicker({ items = [], speedPxPerSec = 42 }) {
     >
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2 sm:px-6">
         <div className="relative min-w-0 flex-1 overflow-hidden py-1.5 [mask-image:linear-gradient(to_right,transparent,black_3%,black_97%,transparent)]">
-          <motion.div className="flex w-max items-center" style={{ x }}>
+          <m.div className="flex w-max items-center" style={{ x }}>
             <div ref={copyRef} className="flex shrink-0 items-center gap-7 pr-7">
               {items.map((fact) => (
                 <span
@@ -218,10 +218,10 @@ export function FactTicker({ items = [], speedPxPerSec = 42 }) {
                 </span>
               ))}
             </div>
-          </motion.div>
+          </m.div>
         </div>
 
-        <motion.button
+        <m.button
           type="button"
           onClick={() => setUserPaused((prev) => !prev)}
           aria-pressed={userPaused}
@@ -255,7 +255,7 @@ export function FactTicker({ items = [], speedPxPerSec = 42 }) {
             </svg>
           )}
           <span>{userPaused ? "Putar" : "Jeda"}</span>
-        </motion.button>
+        </m.button>
       </div>
     </section>
   );
@@ -270,7 +270,7 @@ export function SectionReveal({ children, className = "", delay = 0 }) {
   }
 
   return (
-    <motion.div
+    <m.div
       className={className}
       initial={{ opacity: 0, y: 18 }}
       animate={revealedByFocus ? { opacity: 1, y: 0 } : undefined}
@@ -280,6 +280,6 @@ export function SectionReveal({ children, className = "", delay = 0 }) {
       onFocusCapture={() => setRevealedByFocus(true)}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }

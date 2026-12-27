@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import {
   DEFAULT_PRODUCT_IMAGE_URL,
@@ -265,7 +266,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <motion.div
+      <m.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -276,7 +277,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
         }}
         aria-hidden="true"
       />
-      <motion.aside
+      <m.aside
         ref={drawerRef}
         tabIndex={-1}
         role="dialog"
@@ -691,7 +692,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
           >
             Batal
           </button>
-          <motion.button
+          <m.button
             type="submit"
             form="admin-product-form"
             disabled={submitting}
@@ -703,9 +704,9 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
               : isEdit
               ? "Simpan Perubahan Produk"
               : "Simpan Produk Baru"}
-          </motion.button>
+          </m.button>
         </div>
-      </motion.aside>
+      </m.aside>
     </div>
   );
 }
@@ -751,7 +752,7 @@ export function AdminConfirmDialog({
     <AnimatePresence>
       {dialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -762,7 +763,7 @@ export function AdminConfirmDialog({
             }}
             aria-hidden="true"
           />
-          <motion.div
+          <m.div
             ref={dialogRef}
             tabIndex={-1}
             role="alertdialog"
@@ -811,7 +812,7 @@ export function AdminConfirmDialog({
               >
                 Batal
               </button>
-              <motion.button
+              <m.button
                 type="button"
                 disabled={busy}
                 onClick={onConfirm}
@@ -819,9 +820,9 @@ export function AdminConfirmDialog({
                 className="min-h-11 rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
               >
                 {busy ? "Menghapus..." : dialog.confirmLabel || "Ya, Hapus"}
-              </motion.button>
+              </m.button>
             </div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>

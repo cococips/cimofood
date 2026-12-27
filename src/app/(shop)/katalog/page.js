@@ -4,7 +4,8 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { CatalogView } from "@/components/CatalogView";
 import { getCatalogData, getSiteSettings } from "@/lib/store-repo";
 
-export const dynamic = "force-dynamic";
+// Cache halaman katalog di CDN dan di-purge otomatis saat stok atau produk berubah.
+export const revalidate = 60;
 
 export const metadata = {
   title: "Katalog Produk | CimoFood",

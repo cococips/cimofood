@@ -1,18 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
-import {
-  MotionConfig,
-  motion,
-  useScroll,
-  useSpring,
-  useTransform,
-} from "motion/react";
+import * as m from "motion/react-m";
 import { formatRupiah } from "@/lib/pricing";
 import {
-  BLUR,
-  SPRING,
   TRANSITION,
   getPressProps,
   useSafeReducedMotion,
@@ -42,15 +34,13 @@ const RESELLER_POINTS = [
   },
 ];
 
-const MotionLink = motion.create(Link);
+const MotionLink = m.create(Link);
 
 export function LandingExperience({
   products,
   settings,
   supabaseOffline = false,
 }) {
-  const heroRef = useRef(null);
-  const closingRef = useRef(null);
   const reduceMotion = useSafeReducedMotion();
   const { setPackingFee } = useCart();
 
@@ -98,40 +88,30 @@ export function LandingExperience({
     { label: "Harga", value: "Tidak melebihi Shopee" },
   ];
 
-  const { scrollYProgress: heroScrollProgress } = useScroll({
-    target: heroRef,
-    offset: ["start start", "end start"],
-  });
-  const smoothHeroProgress = useSpring(heroScrollProgress, SPRING.scroll);
-  const heroPhotoY = useTransform(smoothHeroProgress, [0, 1], [0, -22]);
-  const heroPhotoScale = useTransform(smoothHeroProgress, [0, 1], [1, 1.05]);
-
   const pressProps = getPressProps(reduceMotion);
 
   const heroItemMotion = (delay) =>
     reduceMotion
       ? {}
       : {
-          initial: { opacity: 0, y: 12, filter: BLUR.icon },
-          animate: { opacity: 1, y: 0, filter: "blur(0px)" },
+          initial: { opacity: 0, y: 10 },
+          animate: { opacity: 1, y: 0 },
           transition: { ...TRANSITION.reveal, delay },
         };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="overflow-x-clip">
-        <section
-          ref={heroRef}
-          aria-labelledby="hero-heading"
-          className="relative overflow-hidden bg-canvas"
-        >
-          {supabaseOffline && (
-            <div className="border-b border-amber-bg bg-sand px-4 py-3 text-center text-xs font-medium text-ink sm:text-sm">
-              Koneksi server data stok sedang mengalami gangguan sementara.
-              Muat ulang halaman beberapa saat lagi untuk melihat stok terbaru.
-            </div>
-          )}
-          <SectionBackdrop targetRef={heroRef} variant="hero" />
+    <div className="overflow-x-clip">
+      <section
+        aria-labelledby="hero-heading"
+        className="relative overflow-hidden bg-canvas"
+      >
+        {supabaseOffline && (
+          <div className="border-b border-amber-bg bg-sand px-4 py-3 text-center text-xs font-medium text-ink sm:text-sm">
+            Koneksi server data stok sedang mengalami gangguan sementara.
+            Muat ulang halaman beberapa saat lagi untuk melihat stok terbaru.
+          </div>
+        )}
+        <SectionBackdrop variant="hero" />
           <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-12 lg:py-14">
             <div className="grid items-center gap-8 md:grid-cols-12 lg:gap-14">
               <div className="md:col-span-6 lg:col-span-7">
@@ -142,16 +122,16 @@ export function LandingExperience({
                   Cimoring Asli Sejak 2017, Dikemas Aman ke Kota Kamu.
                 </h1>
 
-                <motion.p
+                <m.p
                   {...heroItemMotion(0.06)}
                   className="mt-5 max-w-md text-base leading-relaxed text-muted sm:text-lg"
                 >
                   Pesan langsung dari rumah produksi, lihat sisa stok real-time
                   di website, lalu pilih COD Purwokerto atau kirim luar kota via
                   Shopee.
-                </motion.p>
+                </m.p>
 
-                <motion.div
+                <m.div
                   {...heroItemMotion(0.12)}
                   className="mt-7 flex flex-wrap items-center gap-3"
                 >
@@ -180,17 +160,17 @@ export function LandingExperience({
                   >
                     Cek Status &amp; Resi
                   </MotionLink>
-                </motion.div>
+                </m.div>
 
-                <motion.p
+                <m.p
                   {...heroItemMotion(0.16)}
                   className="mt-4 max-w-md text-sm leading-relaxed text-muted"
                 >
                   Sisa stok tiap ukuran tampil langsung di katalog dan langsung
                   diamankan saat checkout. Bayar via QRIS atau COD.
-                </motion.p>
+                </m.p>
 
-                <motion.dl
+                <m.dl
                   {...heroItemMotion(0.2)}
                   className="mt-8 grid max-w-lg grid-cols-3 gap-4 border-t border-subtle pt-5"
                 >
@@ -205,22 +185,18 @@ export function LandingExperience({
                       </dd>
                     </div>
                   ))}
-                </motion.dl>
+                </m.dl>
               </div>
 
               <div className="md:col-span-6 lg:col-span-5">
                 <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-sand md:aspect-[5/6] lg:aspect-[4/5]">
-                  <motion.img
+                  <img
                     src="/images/hero-cimoring.jpg"
                     alt="Foto studio keripik Cimoring dalam kemasan standing pouch"
                     width="800"
                     height="600"
                     fetchPriority="high"
-                    style={
-                      reduceMotion
-                        ? undefined
-                        : { y: heroPhotoY, scale: heroPhotoScale }
-                    }
+                    decoding="async"
                     className="h-full w-full object-cover object-[68%_50%]"
                   />
                 </div>
@@ -236,11 +212,10 @@ export function LandingExperience({
         <OrderFlowStage />
 
         <section
-          ref={closingRef}
           aria-label="Reseller dan paket hampers Cimoring"
           className="relative overflow-hidden bg-canvas py-12 sm:py-14 lg:py-16"
         >
-          <SectionBackdrop targetRef={closingRef} variant="closing" />
+          <SectionBackdrop variant="closing" />
           <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
             <div className="grid items-stretch gap-8 md:grid-cols-12 lg:gap-12">
               <SectionReveal className="flex flex-col justify-between md:col-span-7">
@@ -370,6 +345,5 @@ export function LandingExperience({
           </div>
         </section>
       </div>
-    </MotionConfig>
   );
 }

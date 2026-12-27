@@ -3,7 +3,8 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { LandingExperience } from "@/components/LandingExperience";
 import { getCatalogData, getSiteSettings } from "@/lib/store-repo";
 
-export const dynamic = "force-dynamic";
+// Cache katalog publik di CDN dan di-purge otomatis saat stok atau produk berubah.
+export const revalidate = 60;
 
 export default async function HomePage() {
   const [{ products, supabaseOffline }, { settings }] = await Promise.all([

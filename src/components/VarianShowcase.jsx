@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { LOW_STOCK_THRESHOLD } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
 import {
@@ -14,7 +15,7 @@ import {
 import { useCart } from "./CartProvider";
 import { FlavorMini, flavorLabel, getFlavorPalette } from "./FlavorArt";
 
-const MotionLink = motion.create(Link);
+const MotionLink = m.create(Link);
 
 function getVariantStock(v) {
   if (!v) return 0;
@@ -125,7 +126,7 @@ function VariantCard({
   const cartPressProps = getPressProps(reduceMotion, !isAvailable);
 
   return (
-    <motion.div
+    <m.div
       className={`w-[80vw] max-w-[300px] shrink-0 snap-start md:w-auto md:max-w-none md:shrink ${colSpan}`}
       initial={reduceMotion ? false : { opacity: 0, y: 18 }}
       animate={revealedByFocus ? { opacity: 1, y: 0 } : undefined}
@@ -221,7 +222,7 @@ function VariantCard({
             </div>
 
             <div className="mt-3 flex items-center gap-2">
-              <motion.button
+              <m.button
                 type="button"
                 disabled={!isAvailable}
                 onClick={() => onQuickBuy(product, cheapest)}
@@ -229,8 +230,8 @@ function VariantCard({
                 className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-xs font-semibold text-white hover:bg-chili-hover transition-colors disabled:bg-sand disabled:text-muted sm:text-sm"
               >
                 {isAvailable ? "Beli" : "Habis"}
-              </motion.button>
-              <motion.button
+              </m.button>
+              <m.button
                 type="button"
                 disabled={!isAvailable}
                 onClick={() => onAddToCart(product, cheapest)}
@@ -243,7 +244,7 @@ function VariantCard({
               >
                 <AnimatePresence mode="wait" initial={false}>
                   {isJustAdded ? (
-                    <motion.span
+                    <m.span
                       key="added"
                       initial={
                         reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }
@@ -268,9 +269,9 @@ function VariantCard({
                         <path d="M3.5 8.5l3 3 6-7" />
                       </svg>
                       <span>Ditambahkan</span>
-                    </motion.span>
+                    </m.span>
                   ) : (
-                    <motion.span
+                    <m.span
                       key="add"
                       initial={
                         reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }
@@ -282,15 +283,15 @@ function VariantCard({
                       transition={TRANSITION.swap}
                     >
                       + Keranjang
-                    </motion.span>
+                    </m.span>
                   )}
                 </AnimatePresence>
-              </motion.button>
+              </m.button>
             </div>
           </div>
         </div>
       </article>
-    </motion.div>
+    </m.div>
   );
 }
 
