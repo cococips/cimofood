@@ -60,6 +60,7 @@ export const config = {
     "/akun/:path*",
     "/masuk/:path*",
     "/daftar/:path*",
+    "/reset-sandi/:path*",
     "/admin/:path*",
     "/reseller/:path*",
   ],

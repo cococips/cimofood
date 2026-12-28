@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { CatalogView } from "@/components/CatalogView";
@@ -21,19 +20,11 @@ export default async function KatalogPage() {
     <>
       <SiteHeader />
       <main id="main-content" className="flex-1">
-        <Suspense
-          fallback={
-            <div className="mx-auto max-w-6xl px-4 py-12 text-sm text-muted">
-              Memuat katalog produk Cimoring...
-            </div>
-          }
-        >
-          <CatalogView
-            products={products}
-            packingFee={Number(settings?.packing_fee ?? 2000)}
-            supabaseOffline={Boolean(supabaseOffline)}
-          />
-        </Suspense>
+        <CatalogView
+          products={products}
+          packingFee={Number(settings?.packing_fee ?? 2000)}
+          supabaseOffline={Boolean(supabaseOffline)}
+        />
       </main>
       <SiteFooter settings={settings} />
     </>

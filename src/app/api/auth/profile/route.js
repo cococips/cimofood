@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { getAuthenticatedUser, updateCustomerProfile } from "@/lib/store-repo";
 
 export async function PATCH(request) {
+  const limited = enforceRateLimit(request, {
+    namespace: "customer-profile",
+    limit: 15,
+    windowMs: 15 * 60 * 1000,
+    message: "Terlalu banyak pembaruan profil dalam waktu singkat. Coba lagi nanti.",
+  });
+  if (limited) return limited;
+
   try {
     const user = await getAuthenticatedUser();
     if (!user) {

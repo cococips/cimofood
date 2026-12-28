@@ -15,6 +15,8 @@ export default function robots() {
           "/cek-pesanan",
           "/masuk",
           "/daftar",
+          "/reset-sandi",
+          "/auth/",
           "/api/",
         ],
       },

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import * as m from "motion/react-m";
 import { toast } from "sonner";
 import { sanitizeNextPath } from "@/lib/auth-redirect";
+import { normalizeWhatsapp } from "@/lib/pricing";
 import { getPressProps, useSafeReducedMotion } from "@/lib/motion-tokens";
 import { useAuth } from "./AuthProvider";
 import { useCart } from "./CartProvider";
@@ -31,7 +32,11 @@ const ACCOUNT_BENEFITS = [
   },
 ];
 
-export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
+export function CustomerAuthForm({
+  initialMode = "login",
+  nextPath = "/",
+  adminWhatsapp = "",
+}) {
   const router = useRouter();
   const { setUser, refreshAccountOrders } = useAuth();
   const { totalCount } = useCart();
@@ -52,6 +57,53 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [showForgot, setShowForgot] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [sendingReset, setSendingReset] = useState(false);
+  const [resetFeedback, setResetFeedback] = useState("");
+  const [resetError, setResetError] = useState("");
+
+  const cleanAdminWa = normalizeWhatsapp(adminWhatsapp);
+  const adminHelpWaUrl = cleanAdminWa
+    ? `https://wa.me/${cleanAdminWa}?text=${encodeURIComponent(
+        `Halo Admin CimoFood, saya butuh bantuan reset kata sandi untuk akun email ${
+          resetEmail || email || "[isi email akun]"
+        }.`
+      )}`
+    : null;
+
+  async function handleForgotSubmit(e) {
+    e.preventDefault();
+    if (sendingReset) return;
+    setResetError("");
+    setResetFeedback("");
+    setSendingReset(true);
+
+    try {
+      const targetEmail = (resetEmail || email).trim();
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: targetEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.error || "Gagal mengirim tautan reset kata sandi."
+        );
+      }
+      setResetFeedback(
+        data.message ||
+          "Jika email terdaftar, tautan reset kata sandi telah dikirim."
+      );
+      toast.success("Permintaan reset kata sandi terkirim");
+    } catch (err) {
+      setResetError(err.message);
+      toast.error(err.message);
+    } finally {
+      setSendingReset(false);
+    }
+  }
 
   const switchQuery =
     safeNext && safeNext !== "/" ? `?next=${encodeURIComponent(safeNext)}` : "";
@@ -297,13 +349,29 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
                 >
                   Kata Sandi *
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="text-xs font-semibold text-forest hover:underline"
-                >
-                  {showPassword ? "Sembunyikan" : "Tampilkan"}
-                </button>
+                <div className="flex items-center gap-3">
+                  {!isRegister && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowForgot((prev) => !prev);
+                        setResetEmail((prev) => prev || email);
+                        setResetError("");
+                        setResetFeedback("");
+                      }}
+                      className="text-xs font-semibold text-muted hover:text-ink hover:underline"
+                    >
+                      {showForgot ? "Tutup reset" : "Lupa kata sandi?"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="text-xs font-semibold text-forest hover:underline"
+                  >
+                    {showPassword ? "Sembunyikan" : "Tampilkan"}
+                  </button>
+                </div>
               </div>
               <input
                 id="auth-password"
@@ -359,6 +427,73 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
                 : "Masuk ke Akun"}
             </m.button>
           </form>
+
+          {!isRegister && showForgot && (
+            <form
+              onSubmit={handleForgotSubmit}
+              className="mt-5 space-y-3 rounded-xl border border-subtle bg-canvas p-4"
+            >
+              <div>
+                <p className="text-sm font-bold text-ink">
+                  Reset Kata Sandi via Email
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                  Masukkan email akunmu untuk menerima tautan pengaturan ulang
+                  kata sandi.
+                </p>
+              </div>
+
+              {resetError && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-chili bg-surface px-3 py-2 text-xs font-medium text-chili-hover"
+                >
+                  {resetError}
+                </p>
+              )}
+              {resetFeedback && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-forest bg-surface px-3 py-2 text-xs font-medium text-forest"
+                >
+                  {resetFeedback}
+                </p>
+              )}
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="email"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="nama@email.com"
+                  aria-label="Email untuk reset kata sandi"
+                  className="min-h-11 flex-1 rounded-lg border border-control bg-surface px-3.5 text-sm text-ink placeholder:text-muted"
+                />
+                <button
+                  type="submit"
+                  disabled={sendingReset}
+                  className="min-h-11 shrink-0 rounded-full bg-ink px-5 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity disabled:opacity-60"
+                >
+                  {sendingReset ? "Mengirim..." : "Kirim Tautan Reset"}
+                </button>
+              </div>
+
+              {adminHelpWaUrl && (
+                <p className="text-xs text-muted">
+                  Email belum masuk?{" "}
+                  <a
+                    href={adminHelpWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-forest hover:underline"
+                  >
+                    Minta bantuan Admin via WhatsApp
+                  </a>
+                </p>
+              )}
+            </form>
+          )}
 
           <p className="mt-5 text-center text-xs text-muted">
             {isRegister ? (

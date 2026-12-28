@@ -180,8 +180,12 @@ export function ordersToCsv(orders) {
   ];
 
   const escapeCsv = (val) => {
-    const str = String(val ?? "").replace(/"/g, '""');
-    return `"${str}"`;
+    let str = String(val ?? "");
+    // Netralkan prefix rumus spreadsheet (CSV formula injection) sebelum di-quote.
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
   };
 
   const rows = (orders || []).map((o) => {

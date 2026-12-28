@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
@@ -92,6 +92,8 @@ export function AdminDashboard({
   const [editAddress, setEditAddress] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [savingOrder, setSavingOrder] = useState(false);
+  const [refreshingOrders, setRefreshingOrders] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState("");
   const [quickUpdatingId, setQuickUpdatingId] = useState("");
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -137,6 +139,96 @@ export function AdminDashboard({
   const modalRef = useRef(null);
   const qrisInputRef = useRef(null);
   const packingInputRef = useRef(null);
+  const knownOrderIdsRef = useRef(
+    new Set((initialOrders || []).map((o) => o.id))
+  );
+  const savingOrderRef = useRef(false);
+
+  useEffect(() => {
+    savingOrderRef.current = savingOrder;
+  }, [savingOrder]);
+
+  const refreshProductsStock = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/variants", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.products)) {
+        setProducts(data.products);
+      }
+    } catch {
+      // Abaikan gangguan refresh sekunder
+    }
+  }, []);
+
+  const refreshOrders = useCallback(
+    async ({ silent = false } = {}) => {
+      if (savingOrderRef.current) return;
+      if (!silent) setRefreshingOrders(true);
+      try {
+        const res = await fetch("/api/admin/orders", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!Array.isArray(data.orders)) return;
+
+        const nextList = data.orders;
+        const newlyArrived = nextList.filter(
+          (o) => !knownOrderIdsRef.current.has(o.id)
+        );
+        knownOrderIdsRef.current = new Set(nextList.map((o) => o.id));
+
+        setOrders(nextList);
+        const nowLabel = new Intl.DateTimeFormat("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date());
+        setLastSyncedAt(nowLabel);
+
+        if (newlyArrived.length > 0) {
+          const codes = newlyArrived
+            .slice(0, 2)
+            .map((o) => o.order_code)
+            .join(", ");
+          toast.info(
+            newlyArrived.length === 1
+              ? `Pesanan baru masuk: ${codes}`
+              : `${newlyArrived.length} pesanan baru masuk (${codes})`
+          );
+          await refreshProductsStock();
+        } else if (!silent) {
+          toast.success("Daftar pesanan & stok sudah paling baru");
+        }
+      } catch {
+        if (!silent) {
+          toast.error("Gagal memuat ulang pesanan. Periksa koneksi internet.");
+        }
+      } finally {
+        if (!silent) setRefreshingOrders(false);
+      }
+    },
+    [refreshProductsStock]
+  );
+
+  // Sinkronisasi berkala 30 detik saat tab admin aktif agar pesanan baru muncul tanpa reload manual.
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshOrders({ silent: true });
+      }
+    }, 30000);
+
+    function handleVisible() {
+      if (document.visibilityState === "visible") {
+        refreshOrders({ silent: true });
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisible);
+    };
+  }, [refreshOrders]);
 
   useEffect(() => {
     if (!selectedOrder) return;
@@ -161,19 +253,6 @@ export function AdminDashboard({
     setDrawerError("");
     setErrorMsg("");
     setFeedback("");
-  }
-
-  async function refreshProductsStock() {
-    try {
-      const res = await fetch("/api/admin/variants");
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.products)) {
-        setProducts(data.products);
-      }
-    } catch {
-      // Abaikan gangguan refresh sekunder
-    }
   }
 
   async function quickUpdateOrderStatus(order, nextStatus) {
@@ -877,7 +956,10 @@ export function AdminDashboard({
 
   function handleDownloadCsv() {
     const csv = ordersToCsv(reportOrders);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    // Sertakan UTF-8 BOM agar Excel di Windows membaca karakter dan kolom secara rapi.
+    const blob = new Blob(["\uFEFF" + csv], {
+      type: "text/csv;charset=utf-8;",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -1033,21 +1115,38 @@ export function AdminDashboard({
 
             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
               <div>
-                <h1 className="font-display text-2xl font-bold text-ink">
-                  {orderFilter === "menunggu_ongkir"
-                    ? `Input Ongkir Luar Kota (${filteredOrders.length})`
-                    : orderFilter === "belum_bayar"
-                    ? `Belum Bayar (${filteredOrders.length})`
-                    : orderFilter === "verifikasi"
-                    ? `Cek Bukti Bayar (${filteredOrders.length})`
-                    : orderFilter === "dikemas"
-                    ? `Perlu Dikemas 4 Lapis (${filteredOrders.length})`
-                    : orderFilter === "dikirim"
-                    ? `Sedang Dikirim (${filteredOrders.length})`
-                    : orderFilter === "riwayat"
-                    ? `Riwayat Pesanan (${filteredOrders.length})`
-                    : `Semua Pesanan (${filteredOrders.length})`}
-                </h1>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="font-display text-2xl font-bold text-ink">
+                    {orderFilter === "menunggu_ongkir"
+                      ? `Input Ongkir Luar Kota (${filteredOrders.length})`
+                      : orderFilter === "belum_bayar"
+                      ? `Belum Bayar (${filteredOrders.length})`
+                      : orderFilter === "verifikasi"
+                      ? `Cek Bukti Bayar (${filteredOrders.length})`
+                      : orderFilter === "dikemas"
+                      ? `Perlu Dikemas 4 Lapis (${filteredOrders.length})`
+                      : orderFilter === "dikirim"
+                      ? `Sedang Dikirim (${filteredOrders.length})`
+                      : orderFilter === "riwayat"
+                      ? `Riwayat Pesanan (${filteredOrders.length})`
+                      : `Semua Pesanan (${filteredOrders.length})`}
+                  </h1>
+                  <button
+                    type="button"
+                    disabled={refreshingOrders}
+                    onClick={() => refreshOrders({ silent: false })}
+                    className="min-h-9 inline-flex items-center gap-1.5 rounded-full border border-control bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-60"
+                  >
+                    <span>
+                      {refreshingOrders ? "Memuat..." : "Muat Ulang"}
+                    </span>
+                  </button>
+                  {lastSyncedAt && (
+                    <span className="text-[11px] text-muted tabular-nums">
+                      Sinkron {lastSyncedAt}
+                    </span>
+                  )}
+                </div>
                 <p className="mt-0.5 max-w-2xl text-xs text-muted">
                   Alur Seller: input ongkir luar kota agar tagihan QRIS aktif,
                   verifikasi bukti bayar QRIS, kemas 4 lapis lalu wajib unggah

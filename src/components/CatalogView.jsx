@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AnimatePresence, LayoutGroup, LazyMotion, domMax } from "motion/react";
@@ -111,21 +111,37 @@ function getSizeSummaryRange(products) {
   return smallest === largest ? smallest : `${smallest} s.d. ${largest}`;
 }
 
+// Memisahkan pembacaan searchParams ke Suspense mikro agar SSR/ISR katalog tetap penuh.
+function CatalogQuerySync({ onSync }) {
+  const searchParams = useSearchParams();
+  const kategori = searchParams.get("kategori") || "";
+  const cari = searchParams.get("cari") || "";
+
+  useEffect(() => {
+    onSync(kategori, cari);
+  }, [kategori, cari, onSync]);
+
+  return null;
+}
+
 export function CatalogView({
   products,
   packingFee,
   supabaseOffline = false,
 }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialCategory = searchParams.get("kategori") || "semua";
 
-  const [category, setCategory] = useState(
-    ["semua", "varian", "hampers"].includes(initialCategory)
-      ? initialCategory
-      : "semua"
-  );
-  const [query, setQuery] = useState(searchParams.get("cari") || "");
+  const [category, setCategory] = useState("semua");
+  const [query, setQuery] = useState("");
+
+  const handleSyncQuery = useCallback((nextCategory, nextQuery) => {
+    if (["semua", "varian", "hampers"].includes(nextCategory)) {
+      setCategory(nextCategory);
+    }
+    if (nextQuery) {
+      setQuery(nextQuery);
+    }
+  }, []);
   const [selectedSizes, setSelectedSizes] = useState(() => {
     const map = {};
     for (const p of products) {
@@ -239,6 +255,9 @@ export function CatalogView({
 
   return (
     <LazyMotion features={domMax}>
+    <Suspense fallback={null}>
+      <CatalogQuerySync onSync={handleSyncQuery} />
+    </Suspense>
     <div className="relative overflow-x-clip">
       <CatalogCornerMotif />
 

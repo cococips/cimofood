@@ -14,6 +14,7 @@ import {
 } from "./constants";
 import { INITIAL_PRODUCTS } from "./seed-data";
 import { generateOrderCode, normalizeWhatsapp } from "./pricing";
+import { getSiteUrl } from "./site-url";
 import {
   createSupabaseAdminClient,
   createSupabasePublicClient,
@@ -675,11 +676,23 @@ export async function createOrder(input, options = {}) {
   if (!customerName || customerName.length < 2) {
     throw new Error("Nama penerima wajib diisi minimal 2 karakter.");
   }
-  if (!customerWhatsapp || customerWhatsapp.length < 9) {
+  if (customerName.length > 100) {
+    throw new Error("Nama penerima maksimal 100 karakter.");
+  }
+  if (!customerWhatsapp || customerWhatsapp.length < 9 || customerWhatsapp.length > 18) {
     throw new Error("Nomor HP / WhatsApp tidak valid.");
   }
   if (!rawShippingAddress || rawShippingAddress.length < 5) {
     throw new Error("Alamat pengiriman atau titik COD wajib diisi minimal 5 karakter.");
+  }
+  if (rawShippingAddress.length > 500) {
+    throw new Error("Alamat pengiriman maksimal 500 karakter.");
+  }
+  if (notes.length > 500) {
+    throw new Error("Catatan pesanan maksimal 500 karakter.");
+  }
+  if (referralCode && referralCode.length > 40) {
+    throw new Error("Kode referral maksimal 40 karakter.");
   }
   if (!COURIERS.some((c) => c.id === courier)) {
     throw new Error("Pilih metode pengantaran yang tersedia.");
@@ -1690,7 +1703,10 @@ export async function registerCustomer({
   if (cleanName.length < 2) {
     throw new Error("Nama lengkap wajib diisi minimal 2 karakter.");
   }
-  if (!isValidCustomerEmail(cleanEmail)) {
+  if (cleanName.length > 100) {
+    throw new Error("Nama lengkap maksimal 100 karakter.");
+  }
+  if (!isValidCustomerEmail(cleanEmail) || cleanEmail.length > 160) {
     throw new Error("Format alamat email tidak valid.");
   }
   if (getAllowedAdminEmails().includes(cleanEmail)) {
@@ -1698,11 +1714,14 @@ export async function registerCustomer({
       "Email ini terdaftar sebagai email pengelola dan tidak dapat didaftarkan melalui halaman pembeli."
     );
   }
-  if (!cleanWa || cleanWa.length < 9) {
+  if (!cleanWa || cleanWa.length < 9 || cleanWa.length > 18) {
     throw new Error("Nomor HP / WhatsApp tidak valid (minimal 9 digit).");
   }
-  if (cleanPassword.length < 6) {
-    throw new Error("Kata sandi minimal 6 karakter.");
+  if (cleanPassword.length < 6 || cleanPassword.length > 128) {
+    throw new Error("Kata sandi harus antara 6 sampai 128 karakter.");
+  }
+  if (cleanAddress.length > 500) {
+    throw new Error("Alamat default maksimal 500 karakter.");
   }
   if (!isSupabaseConfigured()) {
     throw new Error("Layanan akun belum tersambung ke Supabase.");
@@ -1869,8 +1888,14 @@ export async function updateCustomerProfile(
   if (cleanName.length < 2) {
     throw new Error("Nama lengkap wajib diisi minimal 2 karakter.");
   }
-  if (!cleanWa || cleanWa.length < 9) {
+  if (cleanName.length > 100) {
+    throw new Error("Nama lengkap maksimal 100 karakter.");
+  }
+  if (!cleanWa || cleanWa.length < 9 || cleanWa.length > 18) {
     throw new Error("Nomor HP / WhatsApp tidak valid (minimal 9 digit).");
+  }
+  if (cleanAddress.length > 500) {
+    throw new Error("Alamat default maksimal 500 karakter.");
   }
 
   const admin = createSupabaseAdminClient();
@@ -1910,8 +1935,8 @@ export async function changeCustomerPassword({
   if (!oldPass) {
     throw new Error("Masukkan kata sandi saat ini.");
   }
-  if (nextPass.length < 6) {
-    throw new Error("Kata sandi baru minimal 6 karakter.");
+  if (nextPass.length < 6 || nextPass.length > 128) {
+    throw new Error("Kata sandi baru harus antara 6 sampai 128 karakter.");
   }
   if (oldPass === nextPass) {
     throw new Error("Kata sandi baru harus berbeda dari kata sandi saat ini.");
@@ -1924,6 +1949,68 @@ export async function changeCustomerPassword({
   });
   if (verifyErr) {
     throw new Error("Kata sandi saat ini tidak sesuai.");
+  }
+
+  const { error: updateErr } = await supabase.auth.updateUser({
+    password: nextPass,
+  });
+  if (updateErr) {
+    throw new Error(updateErr.message || "Gagal memperbarui kata sandi.");
+  }
+
+  return { ok: true };
+}
+
+export async function requestCustomerPasswordReset(email) {
+  const cleanEmail = normalizeCustomerEmail(email);
+  if (!isValidCustomerEmail(cleanEmail) || cleanEmail.length > 160) {
+    throw new Error("Masukkan alamat email yang valid.");
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error("Layanan reset sandi belum tersambung ke Supabase.");
+  }
+
+  // Jangan beri tahu apakah email terdaftar atau admin untuk mencegah account enumeration.
+  if (getAllowedAdminEmails().includes(cleanEmail)) {
+    return { ok: true };
+  }
+
+  const supabase = createSupabasePublicClient();
+  const redirectTo = `${getSiteUrl()}/auth/callback?next=/reset-sandi`;
+  const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo,
+  });
+
+  if (error) {
+    const msg = String(error.message || "").toLowerCase();
+    if (msg.includes("rate limit") || error.status === 429) {
+      throw new Error(
+        "Batas pengiriman email reset sementara tercapai. Tunggu beberapa saat atau hubungi Admin via WhatsApp."
+      );
+    }
+    throw new Error(
+      "Gagal mengirim tautan reset kata sandi saat ini. Coba lagi nanti atau hubungi Admin."
+    );
+  }
+
+  return { ok: true };
+}
+
+export async function completeCustomerPasswordReset({ newPassword }) {
+  const nextPass = String(newPassword || "");
+  if (nextPass.length < 6 || nextPass.length > 128) {
+    throw new Error("Kata sandi baru harus antara 6 sampai 128 karakter.");
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error("Layanan akun belum tersambung ke Supabase.");
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error: userErr } = await supabase.auth.getUser();
+  if (userErr || !data?.user) {
+    throw new Error(
+      "Tautan reset kata sandi sudah tidak valid atau kedaluwarsa. Minta tautan baru dari halaman Masuk."
+    );
   }
 
   const { error: updateErr } = await supabase.auth.updateUser({
@@ -2073,6 +2160,18 @@ export async function updateAdminOrder(orderId, payload) {
 
   if (nextStatus && !ORDER_STATUS_META[nextStatus]) {
     throw new Error("Status pesanan tidak valid.");
+  }
+  if (nextTracking && nextTracking.length > 80) {
+    throw new Error("Nomor resi maksimal 80 karakter.");
+  }
+  if (nextAddress && nextAddress.length > 500) {
+    throw new Error("Alamat pengiriman maksimal 500 karakter.");
+  }
+  if (nextNotes && nextNotes.length > 500) {
+    throw new Error("Catatan pesanan maksimal 500 karakter.");
+  }
+  if (nextCancelReason && nextCancelReason.length > 240) {
+    throw new Error("Alasan pembatalan maksimal 240 karakter.");
   }
 
   const nowMs = Date.now();

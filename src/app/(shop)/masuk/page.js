@@ -28,7 +28,11 @@ export default async function MasukPage({ searchParams }) {
     <>
       <SiteHeader />
       <main id="main-content" className="flex-1">
-        <CustomerAuthForm initialMode="login" nextPath={safeNext} />
+        <CustomerAuthForm
+          initialMode="login"
+          nextPath={safeNext}
+          adminWhatsapp={settings?.admin_whatsapp || ""}
+        />
       </main>
       <SiteFooter settings={settings} />
     </>
