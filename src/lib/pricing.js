@@ -125,11 +125,23 @@ export function calculateSalesSummary(orders) {
   let grossRevenue = 0;
   let totalBaseDueToCimoring = 0;
   let totalPackingCollected = 0;
+  let qrisRevenue = 0;
+  let qrisOrdersCount = 0;
+  let codCashRevenue = 0;
+  let codCashOrdersCount = 0;
 
   for (const order of completed) {
-    grossRevenue += Number(order.total_amount || 0);
+    const orderTotal = Number(order.total_amount || 0);
+    grossRevenue += orderTotal;
     totalBaseDueToCimoring += Number(order.subtotal_base || 0);
     totalPackingCollected += Number(order.packing_fee || 0);
+    if (String(order.payment_method || "").toLowerCase() === "cod_tunai") {
+      codCashRevenue += orderTotal;
+      codCashOrdersCount += 1;
+    } else {
+      qrisRevenue += orderTotal;
+      qrisOrdersCount += 1;
+    }
   }
 
   const totalShipping = completed.reduce(
@@ -154,6 +166,10 @@ export function calculateSalesSummary(orders) {
     canceledOrdersCount,
     paidOrdersCount: completed.length,
     grossRevenue,
+    qrisRevenue,
+    qrisOrdersCount,
+    codCashRevenue,
+    codCashOrdersCount,
     totalBaseDueToCimoring,
     totalUjrahGross,
     totalPackingCollected,
@@ -168,6 +184,8 @@ export function ordersToCsv(orders) {
     "Nama Pembeli",
     "WhatsApp",
     "Pengantaran",
+    "Metode Bayar",
+    "Waktu Bayar",
     "Status",
     "Subtotal Jual",
     "Harga Dasar Cimoring",
@@ -197,6 +215,8 @@ export function ordersToCsv(orders) {
       o.customer_name,
       o.customer_whatsapp,
       getCourierLabel(o.courier),
+      getPaymentMethodLabel(o.payment_method),
+      o.paid_at || "",
       statusLabel,
       o.subtotal_sell,
       o.subtotal_base,

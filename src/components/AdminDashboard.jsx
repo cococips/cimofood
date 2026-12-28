@@ -2283,6 +2283,28 @@ export function AdminDashboard({
                 </div>
                 <div className="rounded-xl border border-subtle bg-canvas p-4">
                   <dt className="text-xs text-muted">
+                    Kas Masuk via QRIS (Selesai)
+                  </dt>
+                  <dd className="mt-1 text-xl font-bold text-forest tabular-nums">
+                    {formatRupiah(summary.qrisRevenue)}
+                  </dd>
+                  <p className="mt-1 text-xs text-muted tabular-nums">
+                    {summary.qrisOrdersCount} transaksi QRIS terverifikasi
+                  </p>
+                </div>
+                <div className="rounded-xl border border-subtle bg-canvas p-4">
+                  <dt className="text-xs text-muted">
+                    Kas Tunai COD (Selesai)
+                  </dt>
+                  <dd className="mt-1 text-xl font-bold text-ink tabular-nums">
+                    {formatRupiah(summary.codCashRevenue)}
+                  </dd>
+                  <p className="mt-1 text-xs text-muted tabular-nums">
+                    {summary.codCashOrdersCount} transaksi bayar di tempat
+                  </p>
+                </div>
+                <div className="rounded-xl border border-subtle bg-canvas p-4">
+                  <dt className="text-xs text-muted">
                     Setoran Harga Dasar ke Cimoring
                   </dt>
                   <dd className="mt-1 text-2xl font-bold text-forest tabular-nums">
